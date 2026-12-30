@@ -80,7 +80,7 @@ def run_request(request):
         if i < len(photos):
             return base64.b64decode(photos[i], validate=True)
 
-    for option in ("step", "step_tolerance"):
+    for option in ("step", "step_tolerance", "cad"):
         if option in params:
             opts[option] = params[option]
     r = reconstruct(target, source, **opts)

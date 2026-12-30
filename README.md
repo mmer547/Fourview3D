@@ -24,7 +24,14 @@ python -m fourview board private/photos --out output/board
 python -m fourview step output/model.stl --out output/model.step
 ```
 
-出力はmm単位の多面体ソリッド（STEP AP214）です。同一平面は可能な範囲でまとめ、曲面は平面の集合で表します。元の設計履歴や滑らかなCAD曲面は含みません。[簡略化とPythonでの使用方法](docs/usage.md#step出力)
+CADで面を選択して編集する場合は、通常のセットアップ後に追加ライブラリを導入し、「STL ＋ STEP（CAD曲面）」を選びます。平面・円筒面または平面・自由曲面を推定し、Open CASCADEで読み戻して確認します。
+
+```sh
+python -m pip install -r requirements-cad.txt
+python -m fourview step output/model.stl --cad --out output/surfaces.step
+```
+
+出力はmm単位のSTEP AP214です。通常の `--step` は多面体を維持します。`--cad` と `--cad-fine` は曲面近似を試み、検査に通らないときは多面体に戻します。設計履歴は含みません。[設定と制限、Pythonでの使用方法](docs/usage.md#step出力)
 
 ## 特徴線と対称性による補正
 

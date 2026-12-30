@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import zipfile
+from importlib.util import find_spec
 from pathlib import Path
 
 import trimesh
@@ -52,7 +53,8 @@ def test(page, output):
         if kind == "figure":
             page.fill("#height", "105")
         assert page.input_value("#step") == "off"
-        page.select_option("#step", "full" if kind == "board" else "light")
+        cad = kind == "board" and find_spec("OCP") and find_spec("igl")
+        page.select_option("#step", "cad" if cad else "full" if kind == "board" else "light")
         assert page.is_visible("#stepHint")
         page.click("#go")
         page.wait_for_selector("#save", timeout=60000)
@@ -65,7 +67,10 @@ def test(page, output):
             page.click("#saveStep")
         step_bytes = step_download.value.path().read_bytes()
         assert step_bytes.startswith(b"ISO-10303-21;")
-        assert b"FACETED_BREP(" in step_bytes
+        if cad:
+            assert b"ADVANCED_FACE(" in step_bytes
+        else:
+            assert b"FACETED_BREP(" in step_bytes
         with page.expect_download(timeout=30000) as download:
             page.click("#save")
         with zipfile.ZipFile(download.value.path()) as z:
@@ -76,6 +81,8 @@ def test(page, output):
             step_name = "figure.step" if human else "model.step"
             assert report["step"]["file"] == step_name
             assert z.read(step_name) == step_bytes
+            if cad:
+                assert report["step"]["checked"]
             assert ("mixed" in report) == (not human)
             assert ("features" in report) == (kind in ("board", "lens"))
             mesh = trimesh.load(

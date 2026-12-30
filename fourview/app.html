@@ -68,10 +68,12 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 </div>
 <label>出力形式<select id="step">
 <option value="off">標準（STL）</option>
-<option value="full">STL ＋ STEP（簡略化なし）</option>
-<option value="light">STL ＋ STEP（軽量・0.05 mm）</option>
+<option value="cad">STL ＋ STEP（CAD曲面）</option>
+<option value="fine">STL ＋ STEP（CAD曲面・精細）</option>
+<option value="full">STL ＋ STEP（多面体・簡略化なし）</option>
+<option value="light">STL ＋ STEP（多面体・軽量 0.05 mm）</option>
 </select></label>
-<small id="stepHint" hidden>STEPは平面の集合でできたソリッドです。面数の多いモデルは軽量版を推奨します。STLは変わりません。</small>
+<small id="stepHint" hidden></small>
 </div>
 <button class="primary" id="go">3Dモデルを生成</button>
 <div id="metrics" hidden></div><div id="notice" role="status"></div>
@@ -171,6 +173,9 @@ function select(n){
 document.querySelectorAll('#selector button').forEach((b,i)=>b.onclick=()=>select(i+3));
 function features(){
  $('stepHint').hidden=$('step').value==='off';
+ $('stepHint').textContent=['cad','fine'].includes($('step').value)?
+  'CAD曲面は平面・円筒面・Bスプライン面を推定します。精細版は処理時間が長くなります。追加のライブラリが必要です。':
+  '多面体は平面で囲まれたソリッドです。軽量版でも元のSTLは変わりません。';
  const compatible=target==='board'||(target==='objects'&&$('shape').value!=='vessel');
  $('lineLabel').hidden=$('mixedLabel').hidden=!compatible&&target!=='lens';
  $('featureBox').hidden=!compatible;
@@ -218,7 +223,8 @@ $('sample').onclick=async()=>{
 function read(file){return new Promise((resolve,reject)=>{const a=new FileReader();a.onload=()=>resolve(a.result.split(',')[1]);a.onerror=reject;a.readAsDataURL(file)})}
 function options(){
  const num=id=>Number($(id).value);
- const detail={step:$('step').value!=='off',step_tolerance:$('step').value==='light' ? 0.05 : 0};
+ const mode=$('step').value;
+ const detail={cad:mode==='fine'?'fine':mode==='cad',step:mode!=='off',step_tolerance:$('step').value==='light' ? 0.05 : 0};
  if(!$('featureBox').hidden)Object.assign(detail,{edges:$('edges').checked,hollow:$('hollow').checked});
  if(!$('mixedLabel').hidden){detail.mixed=$('mixed').checked;detail.features=$('lines').checked}
  if(target==='board')return{...detail,flip_last:count>3&&$('flip').checked};
@@ -241,7 +247,8 @@ async function show(item){
   stepLink=URL.createObjectURL(file);
   $('saveStep').href=stepLink;$('saveStep').download=r.step.file;$('saveStep').hidden=false;
   const row=document.createElement('div');row.style.gridColumn='1 / -1';
-  const detail=r.step.simplification_mm?'簡略化 '+r.step.simplification_mm+' mm':'簡略化なし';
+  const types=r.step.surfaces;
+  const detail=types?'平面 '+types.Plane+' ／ 円筒面 '+types.Cylinder+' ／ Bスプライン面 '+types.BSplineSurface:r.step.method==='fallback'?'曲面の採用を見送り、多面体で出力':r.step.simplification_mm?'簡略化 '+r.step.simplification_mm+' mm':'簡略化なし';
   row.textContent='STEP　'+r.step.faces.toLocaleString()+' 面 ／ '+detail;metrics.append(row)
  }
  if(r.board){

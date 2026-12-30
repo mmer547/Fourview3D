@@ -27,6 +27,14 @@ Python、C++コンパイラ、Chromiumも別途用意します。実行ファイ
 - ONNX変換版の配布元は [rembg](https://github.com/danielgatis/rembg) です。リポジトリのライセンスは [MIT](fourview/weights/LICENSE-rembg.txt) です。
 - これらのコードのライセンスだけでは、重みと学習素材のすべての権利は確認できません。重みは同梱せず、希望者が配布元の条件を確認して個別に導入する構成です。ファイルの出典と照合値は [NOTICE](fourview/weights/NOTICE.txt) に記録しています。
 
+## CAD曲面出力の追加依存関係
+
+`requirements-cad.txt` で任意にインストールします。バイナリは同梱しません。
+
+- [libigl 2.6.3](https://pypi.org/project/libigl/2.6.3/) の[本体](https://github.com/libigl/libigl)は主にMPL-2.0です。別条件のモジュールもあります。Fourview3Dの曲面出力では `qslim` と `point_mesh_squared_distance` を使用します。
+- [cadquery-ocp 7.8.1.1.post1](https://pypi.org/project/cadquery-ocp/7.8.1.1.post1/) は [Open CASCADE Technology](https://dev.opencascade.org/license) のPythonバインディングです。OCCTはLGPL-2.1と追加例外の条件があります。バインディングや同梱ライブラリの条件も各配布元で確認してください。
+- [VTK 9.3.1](https://pypi.org/project/vtk/9.3.1/) はcadquery-ocpの依存先です。主なライセンスはBSD系です。
+
 ## 合成画像、写真、3Dデータ
 
 `fourview/examples/` の15枚は、プロジェクト内の手続き生成によるピックアップ車、回転体のボトル、着衣のマネキンを仮想撮影したものです。実写写真や利用者の画像を含みません。幾何学的なモデルから生成したテスト用データで、実機での性能を保証しません。

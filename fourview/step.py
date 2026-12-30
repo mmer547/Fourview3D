@@ -1,4 +1,4 @@
-"""ISO 10303-21 / AP214 faceted solids, in the original millimetre frame."""
+"""ISO 10303-21 / AP214 faceted or fitted solids, in the original millimetre frame."""
 
 import io
 from datetime import datetime, timezone
@@ -108,11 +108,14 @@ def patches(mesh):
                 yield [mesh.faces[j]], normals[j]
 
 
-def header():
+def header(*, advanced=False):
+    description = "Fitted" if advanced else "Faceted"
+    representation = "ADVANCED" if advanced else "FACETED"
+    solid = "MANIFOLD_SOLID_BREP" if advanced else "FACETED_BREP"
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return f"""ISO-10303-21;
 HEADER;
-FILE_DESCRIPTION(('Faceted solid in millimetres'),'2;1');
+FILE_DESCRIPTION(('{description} solid in millimetres'),'2;1');
 FILE_NAME('Fourview3D.step','{timestamp}',('Fourview3D'),('Fourview3D'),'Fourview3D','Fourview3D','');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
 ENDSEC;
@@ -126,12 +129,12 @@ DATA;
 #7=PRODUCT_DEFINITION('design','',#5,#6);
 #8=PRODUCT_DEFINITION_SHAPE('','',#7);
 #9=SHAPE_DEFINITION_REPRESENTATION(#8,#10);
-#10=FACETED_BREP_SHAPE_REPRESENTATION('',(#11,#15),#16);
+#10={representation}_BREP_SHAPE_REPRESENTATION('',(#11,#15),#16);
 #11=AXIS2_PLACEMENT_3D('',#12,#13,#14);
 #12=CARTESIAN_POINT('',(0.,0.,0.));
 #13=DIRECTION('',(0.,0.,1.));
 #14=DIRECTION('',(1.,0.,0.));
-#15=FACETED_BREP('Fourview3D',#22);
+#15={solid}('Fourview3D',#22);
 #16=(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#20))
  GLOBAL_UNIT_ASSIGNED_CONTEXT((#17,#18,#19)) REPRESENTATION_CONTEXT('','3D'));
 #17=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));
@@ -186,9 +189,20 @@ def encode(mesh):
     return stream.getvalue(), len(faces)
 
 
-def export_step(stl, tolerance=0.0):
+def check_cad(cad, tolerance):
+    if cad is False:
+        return
+    if not (cad is True or isinstance(cad, str) and cad in ("standard", "fine")) or tolerance:
+        raise ValueError("CAD曲面の設定を確認してください。STEPの簡略化量とは併用できません。")
+    from .cad import require_cad
+
+    require_cad()
+
+
+def export_step(stl, tolerance=0.0, *, cad=False):
     """Convert the actual exported STL bytes. Return STEP bytes and audit fields."""
     tolerance = tolerance_mm(tolerance)
+    check_cad(cad, tolerance)
     try:
         source = trimesh.load(io.BytesIO(stl), file_type="stl")
     except (IndexError, TypeError, ValueError) as exc:
@@ -203,11 +217,22 @@ def export_step(stl, tolerance=0.0):
     # Recompute the supporting planes from the actual shared vertex positions.
     source = trimesh.Trimesh(source.vertices, source.faces, process=False)
     verify(source)
+    if cad:
+        from .cad import fit_cad
+
+        candidate = fit_cad(source, "fine" if cad == "fine" else "standard")
+        if candidate is not None:
+            return candidate
     mesh, used = simplify(source, tolerance) if tolerance else (source, 0.0)
     if not np.all(np.linalg.norm(mesh.face_normals, axis=1) > 0.99):
         raise ValueError("STEPの平面を定義できない微小な三角形があります。")
     data, count = encode(mesh)
     return data, dict(
+        **(
+            {"method": "fallback", "checked": False, "reason": "surface_fit_rejected"}
+            if cad
+            else {}
+        ),
         format="AP214 FACETED_BREP",
         unit="mm",
         faces=count,

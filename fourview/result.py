@@ -47,12 +47,12 @@ class Result:
     def step(self):
         return self.files.get("figure.step" if "figure.stl" in self.files else "model.step")
 
-    def add_step(self, tolerance=0.0):
+    def add_step(self, tolerance=0.0, *, cad=False):
         """Add or replace the STEP and its metadata without redoing reconstruction."""
         from .step import export_step
 
         name = "figure.step" if "figure.stl" in self.files else "model.step"
-        data, info = export_step(self.stl, tolerance)
+        data, info = export_step(self.stl, tolerance, cad=cad)
         self.files[name] = data
         self.report["step"] = dict(file=name, **info)
         self.write_report()

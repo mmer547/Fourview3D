@@ -7,6 +7,26 @@ from pathlib import Path
 from .engine import PROFILES, reconstruct
 
 
+def cad_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--cad",
+        action="store_const",
+        dest="cad",
+        const="standard",
+        default=False,
+        help="平面・円筒面・自由曲面を認識したSTEPを出力",
+    )
+    group.add_argument(
+        "--cad-fine",
+        action="store_const",
+        dest="cad",
+        const="fine",
+        default=False,
+        help="自由曲面に多くの面を使う精細版のSTEPを出力",
+    )
+
+
 def main():
     p = argparse.ArgumentParser(prog="python -m fourview")
     sub = p.add_subparsers(dest="target", required=True)
@@ -14,6 +34,7 @@ def main():
     web.add_argument("--port", type=int, default=8787)
     web.add_argument("--initial", choices=PROFILES, default="lens")
     convert = sub.add_parser("step", help="保存済みSTL（mm）をSTEPに変換")
+    cad_options(convert)
     convert.add_argument("stl", type=Path)
     convert.add_argument(
         "--out", type=Path, required=True, help="新規の .step または .stp ファイル"
@@ -23,6 +44,7 @@ def main():
     )
     for kind, profile in PROFILES.items():
         cmd = sub.add_parser(kind, help=profile.name)
+        cad_options(cmd)
         cmd.add_argument("folder", type=Path)
         cmd.add_argument("--step", action="store_true", help="STLに加えてSTEPソリッドを出力")
         cmd.add_argument(
@@ -88,7 +110,9 @@ def main():
 
             if out.suffix.lower() not in (".step", ".stp"):
                 raise ValueError("出力先に .step または .stp ファイルを指定してください。")
-            data, info = export_step(args["stl"].read_bytes(), args["step_tolerance"])
+            data, info = export_step(
+                args["stl"].read_bytes(), args["step_tolerance"], cad=args["cad"]
+            )
             out.parent.mkdir(parents=True, exist_ok=True)
             with out.open("xb") as f:
                 f.write(data)
