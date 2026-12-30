@@ -102,19 +102,29 @@ def warp_points(points, s, coef, with_jac=False):
     f = np.column_stack([np.minimum(u, 0) ** 2, np.maximum(u, 0) ** 2])
     df = np.column_stack([np.minimum(u, 0), np.maximum(u, 0)]) * (4 / L)
     if with_jac:
-        basis = np.zeros((len(points), 3, N + 4))
+        basis = np.zeros((len(points), 3, N + len(coef)))
         basis[:, :, :N] = FBASIS
     for axis, start in [(1, 0), (2, 2)]:
         a = coef[start : start + 2]
         mult = f @ a
+        slope = df @ a
+        if len(coef) == 8:
+            # A second longitudinal basis bends the shoulder while preserving
+            # the centre and both end sections. Share it between pinhole and solid.
+            mid = coef[4 + start : 6 + start]
+            g = f * (1.0 - f)
+            mult += g @ mid
+            slope += (df * (1.0 - 2 * f)) @ mid
         coord = points[:, axis] + (0.5 * s[1] if axis == 2 else 0)
         out[:, axis] += mult * coord
         if with_jac:
             basis[:, axis, :N] *= (1 + mult)[:, None]
             if axis == 2:
                 basis[:, axis, 1] += 0.5 * mult
-            basis[:, axis, :N] += (coord * (df @ a))[:, None] * FBASIS[:, 0]
+            basis[:, axis, :N] += (coord * slope)[:, None] * FBASIS[:, 0]
             basis[:, axis, N + start : N + start + 2] = coord[:, None] * f
+            if len(coef) == 8:
+                basis[:, axis, N + start + 4 : N + start + 6] = coord[:, None] * g
     if with_jac:
         return out, basis
     return out

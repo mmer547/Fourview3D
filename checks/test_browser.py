@@ -125,6 +125,29 @@ def test(page, output):
     page.wait_for_selector("#save", timeout=60000)
     assert "120" in page.inner_text("#metrics")
     assert not page.is_visible("#saveStep")
+    page.click("[data-k=board]")
+    page.select_option("#boardModel", "vehicle")
+    assert not page.is_visible("#featureBox") and page.is_visible("#vehicleHint")
+    page.click("#sample")
+    page.wait_for_selector("#photos img")
+    assert page.input_value("#boardModel") == "vehicle" and not page.is_visible("#flip")
+    page.check("#holdout")
+    page.click("#go")
+    page.wait_for_selector("#save", timeout=120000)
+    assert "復元には未使用" in page.inner_text("#metrics")
+    assert "推定軸間距離" in page.inner_text("#metrics")
+    page.screenshot(path=output / "board-vehicle.png", full_page=True)
+    page.click("#review")
+    assert page.locator("#inspectView").input_value() == "4"
+    page.wait_for_function("document.querySelector('#inspectImage').naturalWidth > 0")
+    page.click("#actual")
+    assert page.inner_text("#actual") == "全体表示"
+    page.select_option("#inspectView", "0")
+    assert page.inner_text("#actual") == "原寸表示"
+    page.click("#dismiss")
+    page.select_option("#boardModel", "regular")
+    assert not page.is_visible("#review")
+    assert not page.is_visible("#save") and page.is_visible("#edges")
     assert not errors, errors
 
 

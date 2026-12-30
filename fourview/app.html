@@ -38,6 +38,13 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 #featureBox{background:#f2f6f4;padding:11px 14px;margin-top:12px;border-radius:10px}
 #featureBox label{display:block;font-size:13px}#featureBox input{vertical-align:middle}
 #featureBox small{display:block;line-height:1.6;margin-top:5px;color:#506867}
+#boardSettings label,#vehicleHint,#mixedLabel,#lineLabel,#config>label{display:block;margin-top:8px;line-height:1.6}
+#vehicleHint{color:#506867}#boardSettings input{vertical-align:middle}
+#inspect{border:0;border-radius:14px;padding:16px;width:min(96vw,1050px);color:inherit}
+#inspect::backdrop{background:#0d2329ad}#inspect .row{flex-wrap:wrap;gap:6px}
+#inspect select{width:auto;max-width:100%;margin:0}#inspectFrame{max-height:65vh;overflow:auto;background:#e6e6e6}
+#inspectImage{width:100%;display:block;max-height:64vh;object-fit:contain}
+#inspectImage.full{width:auto;max-height:none;max-width:none}
 </style>
 <header><h1>Fourview3D</h1><nav id="targets" aria-label="復元対象"></nav><div id="mode">ローカル処理</div></header>
 <main>
@@ -49,6 +56,13 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 <div id="config">
 <div id="boardSettings" hidden>
 <a class="minor" href="/board.pdf" download="Fourview3D-A4.pdf">A4台紙をダウンロード</a>
+<label>台紙上の対象<select id="boardModel">
+<option value="regular">一般の小物（濃色）</option>
+<option value="color">一般の小物（色と明るさを補正）</option>
+<option value="vehicle">ミニカー（2軸4輪）</option>
+</select></label>
+<small id="vehicleHint" hidden>車の正面を01 FRONTへ。低い位置の正面・側面、真上、斜め後方、斜め前方の順不同です。斜めの1枚には離れたマーカーを4個以上入れてください。</small>
+<label id="holdoutLabel" hidden><input type="checkbox" id="holdout"> 最後の1枚は復元に使わず、輪郭の検証に使う</label>
 <label id="flipLabel" hidden><input type="checkbox" id="flip"> 最後の1枚だけ前後軸まわりに裏返して底面を撮影</label>
 </div>
 <div id="sizes"><label>台座込み全高（mm）<input id="height" type="number" min="70" max="300" value="120"></label><label>靴込み身長（mm）<input id="stature" type="number" min="1200" max="2300" value="1700"></label></div>
@@ -76,6 +90,7 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 <small id="stepHint" hidden></small>
 </div>
 <button class="primary" id="go">3Dモデルを生成</button>
+<button id="review" class="primary" hidden>輪郭の重なりを拡大して確認</button>
 <div id="metrics" hidden></div><div id="notice" role="status"></div>
 <a id="save" class="primary" hidden>一式を保存（ZIP）</a>
 <a id="saveStep" class="primary" hidden>STEPを保存</a>
@@ -85,6 +100,12 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 <canvas id="view" width="720" height="792"></canvas>
 <div class="controls"><button id="iso">斜め</button><button id="front">正面</button><button id="side">側面</button><button id="back">背面</button><button id="top">上面</button><button id="tone">単色</button></div></div>
 </main>
+<dialog id="inspect" aria-label="輪郭の重なり">
+<div class="row"><select id="inspectView" aria-label="写真を選択"></select>
+<button id="actual">原寸表示</button><button id="dismiss">閉じる</button></div>
+<p>水色は写真から抽出した輪郭、橙色はモデルの輪郭です。原寸表示ではスクロールできます。</p>
+<div id="inspectFrame"><img id="inspectImage" alt="抽出輪郭とモデルの重ね合わせ"></div>
+</dialog>
 <footer><p>JPEG・PNG・WebP、合計60 MBまで。単色背景か透過PNGを推奨します。複雑な背景には別途モデルが必要です。被写体の周りに余白を残してください。写真はこのPC内で処理されます。人物の写真には本人の同意が必要です。</p></footer>
 <script>
 const config=/*CONFIG*/null, $=id=>document.getElementById(id);
@@ -137,7 +158,30 @@ function orient(id='iso'){
 }
 for(const id of ['iso','front','side','back','top'])$(id).onclick=()=>orient(id);
 $('tone').onclick=()=>{tone=!tone;$('tone').textContent=tone?'カラー':'単色';redraw()};
+function setupReview(checks,r){
+ const view=$('inspectView'),img=$('inspectImage'),frame=$('inspectFrame');
+ view.replaceChildren();
+ checks.forEach((src,i)=>{
+  const held=r.holdout?.view===i+1;
+  const score=held?r.holdout.mask_iou_pct:r.mask_iou_pct[i];
+  const label=held?'検証用の写真 ':'復元用の写真 ';
+  view.add(new Option(label+(i+1)+'　'+score.toFixed(2)+'%',i));
+ });
+ function size(full){
+  img.classList.toggle('full',full);
+  $('actual').textContent=full?'全体表示':'原寸表示';
+  frame.scrollTo((frame.scrollWidth-frame.clientWidth)/2,(frame.scrollHeight-frame.clientHeight)/2);
+ }
+ view.value=String(r.holdout?r.holdout.view-1:0);
+ view.onchange=()=>{img.src=checks[view.selectedIndex];size(false)};
+ $('review').onclick=()=>{$('inspect').showModal();view.onchange()};
+ $('actual').onclick=()=>size(!img.classList.contains('full'));
+ $('dismiss').onclick=()=>$('inspect').close();
+ $('review').hidden=false
+}
 function stale(){
+ $('review').hidden=true;$('review').onclick=null;$('inspectView').onchange=null;
+ $('inspectImage').removeAttribute('src');
  if(link)URL.revokeObjectURL(link);
  if(stepLink)URL.revokeObjectURL(stepLink);
  stepLink=null;$('saveStep').hidden=true;$('saveStep').removeAttribute('href');
@@ -155,7 +199,8 @@ function tiles(checks=[]){
    const img=document.createElement('img');img.alt=shots[i];img.src=checks[i]||thumbs[i];tile.append(img)
   }else{const span=document.createElement('span');span.textContent='＋';tile.append(span)}
   const bottom=target==='board'&&count>3&&$('flip').checked&&i===count-1;
-  tile.append(target==='board'&&!bottom?'写真 '+(i+1):(i+1)+'　'+(bottom?'裏返し・底面':shots[i].replace('本人の','')));
+  const held=target==='board'&&count>3&&$('holdout').checked&&i===count-1;
+  tile.append(held?'検証用 '+(i+1):target==='board'&&!bottom?'写真 '+(i+1):(i+1)+'　'+(bottom?'裏返し・底面':shots[i].replace('本人の','')));
   const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.ariaLabel=shots[i];
   input.onchange=()=>{
    if(!input.files[0])return;
@@ -165,8 +210,9 @@ function tiles(checks=[]){
   tile.append(input);$('photos').append(tile)
  }
 }
+function boardCar(){return target==='board'&&$('boardModel').value==='vehicle'}
 function select(n){
- count=n;stale();$('flipLabel').hidden=n===3;if(n===3)$('flip').checked=false;$('useall').hidden=n===3;
+ count=n;stale();$('holdoutLabel').hidden=n===3;if(n===3)$('holdout').checked=false;$('flipLabel').hidden=n===3||boardCar();if(n===3)$('flip').checked=false;$('useall').hidden=n===3;
  document.querySelectorAll('#selector button').forEach((b,i)=>{b.classList.toggle('on',i+3===n);b.setAttribute('aria-pressed',i+3===n)});
  tiles()
 }
@@ -178,7 +224,9 @@ function features(){
   '多面体は平面で囲まれたソリッドです。軽量版でも元のSTLは変わりません。';
  const compatible=target==='board'||(target==='objects'&&$('shape').value!=='vessel');
  $('lineLabel').hidden=$('mixedLabel').hidden=!compatible&&target!=='lens';
- $('featureBox').hidden=!compatible;
+ $('featureBox').hidden=!compatible||boardCar();
+ $('vehicleHint').hidden=!boardCar();
+ $('flipLabel').hidden=count===3||boardCar();
  $('hollowLabel').hidden=!$('edges').checked;
  if(!compatible||!$('edges').checked)$('hollow').checked=false;
  $('edgeHint').textContent=!$('edges').checked?'直線の多い小物で使えます。':$('hollow').checked?'肉厚と内部のつながりは仮定です。薄肉の試作形状として出力します。':'開口の縁はくぼみとして復元します。濃い印刷や影を穴と誤認することがあります。';
@@ -190,11 +238,11 @@ function switchTo(k){
  $('title').textContent=config.profiles[k].name+'の写真を選択';
  $('guide').textContent=fig?'本人から見た左右です。足を少し開き、腕を胴から離します。腰の高さで、頭から靴底までを撮影してください。':'正面・左側面・真上の3枚から始めます。側面と上面は正面が画像の左側です。必要に応じて斜めの写真を追加できます。';
  $('hintline').textContent=fig?'台座付きSTL・色付きGLB・深度・確認画像を出力します。ZIPには本人の画像が含まれます。':'実測した寸法を1つ入力します。出力はSTL（mm）と判定JSONです。要確認・追加撮影時のモデルは仮の外形です。';
- $('boardSettings').hidden=!board;$('flip').checked=false;
+ $('boardSettings').hidden=!board;$('boardModel').value='regular';$('holdout').checked=false;$('flip').checked=false;
  if(board){
   $('title').textContent='台紙付きの写真を選択';
   $('guide').textContent='台紙をA4横・100%で印刷し、100 mmの目盛りを確認します。対象を中央に固定し、同じズームで3〜5方向から撮影します。1枚は台紙全体を斜め上から、ほかもマーカーを1個以上入れます。';
-  $('hintline').textContent='明るい背景に置いた濃色の小物向けです。写真は順不同で、裏返した底面だけ最後に指定します。寸法は台紙から推定します。';
+  $('hintline').textContent='台紙から寸法を推定します。写真は順不同です。検証用または裏返した底面の写真だけ最後に指定します。';
  }
  $('sizes').hidden=!fig;$('rigid').hidden=fig||board;$('dim').hidden=$('shapes').hidden=!obj;
  $('lengthLabel').textContent=obj?'実測寸法（mm）':'車体の全長（mm）';
@@ -206,15 +254,26 @@ for(const [k,profile] of Object.entries(config.profiles)){
  const b=document.createElement('button');b.textContent=profile.name;b.dataset.k=k;b.onclick=()=>switchTo(k);$('targets').append(b)
 }
 $('clear').onclick=()=>switchTo(target);
+$('flip').oninput=()=>{if($('flip').checked)$('holdout').checked=false};
+$('holdout').oninput=()=>{if($('holdout').checked)$('flip').checked=false};
+$('boardModel').oninput=()=>{
+ if(sampleMode)release();
+ if(boardCar())$('flip').checked=false;
+ $('edges').checked=!boardCar();$('hollow').checked=false;
+ $('hintline').textContent=boardCar()?'車を台紙に固定し、カメラを移動してください。全長は写真から推定します。':'写真は順不同です。検証用または裏返した底面の写真だけ最後に指定します。';
+};
 $('config').oninput=()=>{stale();tiles();features();$('thickness').hidden=$('shape').value!=='vessel'};
 function busy(flag){
  working=flag;document.querySelectorAll('section input,section button,section select,nav button').forEach(b=>b.disabled=flag);
  $('go').textContent=flag?'処理中…':'3Dモデルを生成';redraw()
 }
 $('sample').onclick=async()=>{
- switchTo(target);busy(true);
+ const choice=$('boardModel').value;
+ switchTo(target);
+ if(target==='board'){$('boardModel').value=choice;$('boardModel').oninput();features()}
+ busy(true);
  try{
-  const blobs=await Promise.all(shots.map(async(_,i)=>{const r=await fetch('/example/'+target+'/'+i);if(!r.ok)throw Error('見本を読み込めません。');return r.blob()}));
+  const blobs=await Promise.all(shots.map(async(_,i)=>{const r=await fetch('/example/'+(boardCar()?'vehicle':target)+'/'+i);if(!r.ok)throw Error('見本を読み込めません。');return r.blob()}));
   blobs.forEach((v,i)=>{files[i]=v;thumbs[i]=URL.createObjectURL(v)});sampleMode=true;
   $('length').value=target==='lens'?75:80;
   select(target==='figure'?4:5);$('notice').textContent='仮想撮影の見本です。「3Dモデルを生成」で復元します。'
@@ -227,7 +286,7 @@ function options(){
  const detail={cad:mode==='fine'?'fine':mode==='cad',step:mode!=='off',step_tolerance:$('step').value==='light' ? 0.05 : 0};
  if(!$('featureBox').hidden)Object.assign(detail,{edges:$('edges').checked,hollow:$('hollow').checked});
  if(!$('mixedLabel').hidden){detail.mixed=$('mixed').checked;detail.features=$('lines').checked}
- if(target==='board')return{...detail,flip_last:count>3&&$('flip').checked};
+ if(target==='board')return{...detail,holdout_last:count>3&&$('holdout').checked,vehicle:boardCar(),color:$('boardModel').value!=='regular',flip_last:count>3&&$('flip').checked};
  if(target==='figure')return{...detail,height:num('height'),stature:num('stature')};
  return{...detail,length:num('length'),axis:$('axis').value,mode:$('shape').value,wall:num('wall'),bottom:num('bottom'),force:count>3&&$('force').checked}
 }
@@ -237,9 +296,9 @@ async function show(item){
  $('tag').textContent='3D　/　'+item.used+' VIEWS';
  const state={ready:'完了',more:'追加撮影',retake:'撮り直し',uncertain:'要確認',inspect:'要確認'}[r.status];
  const metrics=$('metrics');metrics.replaceChildren();
- for(const [name,value] of [['判定',state],['使用枚数',item.used+' 枚'],['寸法（mm）',item.size.join(' × ')],['輪郭の一致率（最低）',Math.min(...r.mask_iou_pct).toFixed(1)+' %']]){
+ for(const [name,value] of [['判定',state],['使用枚数',item.used+' 枚'],[r.vehicle?'台紙軸の寸法（mm）':'寸法（mm）',item.size.join(' × ')],['輪郭の一致率（最低）',Math.min(...r.mask_iou_pct).toFixed(1)+' %']]){
   const row=document.createElement('div'),s=document.createElement('span'),v=document.createElement('strong');
-  if(name.startsWith('寸法')||name.startsWith('輪郭'))row.style.gridColumn='1 / -1';
+  if(name.includes('寸法')||name.startsWith('輪郭'))row.style.gridColumn='1 / -1';
   s.textContent=name;v.textContent=value;row.append(s,v);metrics.append(row)
  }
  if(r.step&&item.step){
@@ -275,6 +334,15 @@ async function show(item){
   const row=document.createElement('div');row.style.gridColumn='1 / -1';
   row.textContent='検出マーカー数（入力順）　'+r.board.frames.map(v=>v.ids.length).join(' / ');metrics.append(row)
  }
+ if(r.holdout){
+  const row=document.createElement('div');row.style.gridColumn='1 / -1';
+  row.textContent='検証用の写真 '+r.holdout.view+'　輪郭の一致率 '+r.holdout.mask_iou_pct.toFixed(2)+'%（復元には未使用）';metrics.append(row)
+ }
+ if(r.vehicle){
+  const v=r.vehicle,row=document.createElement('div');row.style.gridColumn='1 / -1';
+  row.textContent='車体基準の全長・全幅・全高　'+v.dimensions_mm.map(x=>x.toFixed(2)).join(' × ')+' mm ／ 推定軸間距離 '+v.wheelbase_mm.toFixed(2)+' mm';
+  metrics.append(row)
+ }
  if(r.features){
   const q=r.features,row=document.createElement('div');row.style.gridColumn='1 / -1';
   const labels=[];
@@ -296,6 +364,7 @@ async function show(item){
   row.textContent=r.edges.applied?'内部エッジ　'+({prism:'柱状の本体と突起',box:'箱形',step:'段付き形状'}[r.edges.shape])+' ／ 開口 '+r.edges.openings.length+' か所':'内部エッジ　補正を見送り';
   metrics.append(row)
  }
+ if(target!=='figure'&&item.checks.length)setupReview(item.checks,r);
  metrics.hidden=false;
  $('notice').textContent=[r.message,r.warning,...(r.warnings||[]),'水色は抽出した輪郭、橙色は復元形状の輪郭です。一致率は入力写真上の値です。'].filter(Boolean).join(' ') || '顔・手足・台座の形を確認してください。';
  link=URL.createObjectURL(new Blob([bytes(item.zip)],{type:'application/zip'}));

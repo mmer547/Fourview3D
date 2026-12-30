@@ -34,6 +34,8 @@ def thumbnails(r):
             buffer = io.BytesIO()
             im.save(buffer, format="PNG")
             yield "data:image/png;base64," + b64(buffer.getvalue())
+    if "check/holdout.jpg" in r.files:
+        yield "data:image/jpeg;base64," + b64(r.files["check/holdout.jpg"])
 
 
 def preview(mesh, colors):
@@ -58,6 +60,9 @@ def run_request(request):
     params = request["options"]
     if target == "board":
         opts = dict(flip_last=params.get("flip_last") is True)
+        for key in ("vehicle", "color", "holdout_last"):
+            if key in params:
+                opts[key] = params[key]
     elif target == "figure":
         opts = dict(height=float(params["height"]), stature=float(params["stature"]), views=len(photos))
     else:
@@ -135,11 +140,17 @@ class Handler(BaseHTTPRequestHandler):
             )
         for key in PROFILES:
             for i in range(5):
-                if self.path == f"/example/{key}/{i}":
+                if self.path == f"/example/{key}/{i}" or (
+                    key == "board" and self.path == f"/example/vehicle/{i}"
+                ):
                     if key == "board":
                         from .board_example import render
 
-                        return self.reply(200, render(i), "image/png")
+                        return self.reply(
+                            200,
+                            render(i, vehicle=self.path.startswith("/example/vehicle/")),
+                            "image/png",
+                        )
                     data = (ROOT / "examples" / key / f"{i}.png").read_bytes()
                     return self.reply(200, data, "image/png")
         self.reply(404, b"{}")

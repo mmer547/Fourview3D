@@ -88,6 +88,20 @@ def main():
             cmd.add_argument("--hollow", action="store_true", help="支持された開口を推定空洞につなぐ")
         if kind == "board":
             cmd.add_argument(
+                "--holdout-last",
+                action="store_true",
+                help="最後の写真を復元から除外し、輪郭の一致率を別に検証",
+            )
+            cmd.add_argument(
+                "--vehicle", action="store_true", help="台紙で2軸4輪車を復元。車の正面は01 FRONT"
+            )
+            cmd.add_argument(
+                "--color",
+                action=argparse.BooleanOptionalAction,
+                default=argparse.SUPPRESS,
+                help="台紙の色を基準に明るい物体を抽出（ミニカーでは標準）",
+            )
+            cmd.add_argument(
                 "--flip-last",
                 action="store_true",
                 help="最後の写真だけ対象を前後軸まわりに裏返して底面を撮影",

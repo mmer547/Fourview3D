@@ -63,7 +63,18 @@ PROFILES = {
         "マーカー",
         ["撮影方向は自由"] * 5,
         RIGID,
-        frozenset({"flip_last", "edges", "hollow", "mixed", "features"}),
+        frozenset(
+            {
+                "flip_last",
+                "holdout_last",
+                "vehicle",
+                "color",
+                "edges",
+                "hollow",
+                "mixed",
+                "features",
+            }
+        ),
         metric.estimate,
     ),
 }
@@ -98,14 +109,30 @@ def reconstruct(target, source, *, step=False, step_tolerance=0.0, cad=False, **
             options.setdefault("views", len(data))
     if not callable(source):
         raise ValueError("画像の指定を確認してください。")
+    holdout = options.pop("holdout_last", False)
+    if not isinstance(holdout, bool) or (holdout and options.get("flip_last")):
+        raise ValueError("最後の写真を底面と検証用に同時指定できません。")
+    if holdout:
+        source, reserved = metric.split_holdout(source)
+    vehicle = options.pop("vehicle", False)
+    if not isinstance(vehicle, bool) or not isinstance(options.get("color", False), bool):
+        raise ValueError("マーカー撮影の設定を確認してください。")
+    if vehicle and any(options.get(k, False) for k in ("flip_last", "edges", "hollow")):
+        raise ValueError("台紙上のミニカーでは底面反転・開口の補正を解除してください。")
+    if vehicle:
+        options.setdefault("color", True)
     hollow = options.pop("hollow", False)
-    use_edges = options.pop("edges", target == "board" or hollow)
-    if not isinstance(use_edges, bool) or not isinstance(hollow, bool) or (hollow and not use_edges):
+    use_edges = options.pop("edges", (target == "board" and not vehicle) or hollow)
+    if (
+        not isinstance(use_edges, bool)
+        or not isinstance(hollow, bool)
+        or (hollow and not use_edges)
+    ):
         raise ValueError("中空化には内部エッジの復元を有効にしてください。")
     if use_edges and options.get("mode") == "vessel":
         raise ValueError("円筒容器の肉厚と内部エッジ復元は併用できません。")
     compatible = target != "figure" and options.get("mode") != "vessel" and not options.get("fixed")
-    use_mixed = options.pop("mixed", compatible and (target != "board" or use_edges))
+    use_mixed = options.pop("mixed", compatible and (target != "board" or use_edges or vehicle))
     if not isinstance(use_mixed, bool) or (use_mixed and not compatible):
         raise ValueError("曲面と平面の補正は固定カメラ・肉厚指定では使用できません。")
     use_features = options.pop("features", use_mixed)
@@ -114,7 +141,13 @@ def reconstruct(target, source, *, step=False, step_tolerance=0.0, cad=False, **
     details = []
     if target == "board":
         # Marker pixels must still be present when we solve the cameras.
-        result = profile.fit(source, diagnostics=details, **options)
+        if vehicle:
+            from .models import board_car
+
+            cameras, views = metric.capture_board(source, diagnostics=details, **options)
+            result = board_car.reconstruct(cameras, views)
+        else:
+            result = profile.fit(source, diagnostics=details, **options)
     else:
         result = profile.fit(reader(source, profile.mask, details), **options)
     if target != "figure":
@@ -156,6 +189,10 @@ def reconstruct(target, source, *, step=False, step_tolerance=0.0, cad=False, **
     if use_features:
         hint = car.recess_hint(result.report) if target == "lens" else None
         completion.fit(result, hint=hint)
+    if vehicle:
+        board_car.summarize(result, cameras)
+    if holdout:
+        metric.validate_view(result, reserved, color=options.get("color", False))
     result.report["segmentation"] = details
     if step or cad:
         result.add_step(tolerance, cad=cad)
