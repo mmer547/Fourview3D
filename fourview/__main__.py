@@ -17,6 +17,14 @@ def main():
         cmd = sub.add_parser(kind, help=profile.name)
         cmd.add_argument("folder", type=Path)
         cmd.add_argument("--out", type=Path, required=True)
+        if kind in ("board", "objects"):
+            cmd.add_argument(
+                "--edges",
+                action=argparse.BooleanOptionalAction,
+                default=argparse.SUPPRESS,
+                help="内部エッジで平面・角・開口を補正（台紙では標準）",
+            )
+            cmd.add_argument("--hollow", action="store_true", help="支持された開口を推定空洞につなぐ")
         if kind == "board":
             cmd.add_argument(
                 "--flip-last",

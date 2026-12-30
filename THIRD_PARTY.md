@@ -14,6 +14,7 @@
 | [scikit-image](https://pypi.org/project/scikit-image/0.26.0/) | 0.26.0 | BSD-3-Clause ほか |
 | [trimesh](https://pypi.org/project/trimesh/5.2.6/) | 5.2.6 | MIT |
 | [opencv-python-headless](https://pypi.org/project/opencv-python-headless/4.11.0.86/) | 4.11.0.86 | Python用パッケージ構築部分はMIT、OpenCV本体はApache-2.0。付属バイナリに別条件あり |
+| [manifold3d](https://pypi.org/project/manifold3d/3.5.5/) | 3.5.5 | Apache-2.0、平面の押し出しと立体の和・差 |
 | [ONNX Runtime](https://pypi.org/project/onnxruntime/1.32.0/) | 1.32.0 | MIT、追加モデル使用時 |
 | [ReportLab](https://pypi.org/project/reportlab/4.4.9/) | 4.4.9 | BSD系、台紙出力時 |
 | [Playwright](https://pypi.org/project/playwright/1.62.0/) | 1.62.0 | Apache-2.0、画面試験用 |

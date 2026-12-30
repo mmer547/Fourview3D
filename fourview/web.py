@@ -67,6 +67,11 @@ def run_request(request):
             if opts["mode"] == "vessel":
                 opts.update(wall=float(params["wall"]), bottom=float(params["bottom"]))
 
+    if target in ("objects", "board"):
+        for key in ("edges", "hollow"):
+            if key in params:
+                opts[key] = params[key]
+
     def source(i):
         if i < len(photos):
             return base64.b64decode(photos[i], validate=True)

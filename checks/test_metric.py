@@ -27,6 +27,10 @@ class MetricTests(unittest.TestCase):
         self.assertLess(abs(model.bounds[0, 2]), 0.01)
         report = json.loads(r.files["decision.json"])
         self.assertGreater(min(report["mask_iou_pct"]), 96)
+        self.assertEqual(report["edges"]["shape"], "step")
+        self.assertAlmostEqual(report["edges"]["level_mm"], 12, delta=0.4)
+        # Lower slab and upright, both measured in cubic millimetres.
+        self.assertAlmostEqual(model.volume, (48 * 12 + 24 * 30) * 34, delta=1500)
         self.assertEqual(report["used"], 5)
         for i, (pose, frame) in enumerate(zip(report["pose"], report["board"]["frames"], strict=True)):
             self.assertLess(frame["rms_px"], 1.5)

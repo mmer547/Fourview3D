@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import metric
+from . import edge_fit, metric
 from .capture import (
     LABELS,
     RIGID,
@@ -53,14 +53,18 @@ PROFILES = {
         "一般物体",
         SHOTS,
         RIGID,
-        frozenset("length limit force axis mode wall bottom".split()),
+        frozenset("length limit force axis mode wall bottom edges hollow".split()),
         objects.estimate,
     ),
     "figure": Profile(
         "人物", LABELS, STANDING, frozenset("views height stature legacy_order".split()), fit_person
     ),
     "board": Profile(
-        "マーカー", ["撮影方向は自由"] * 5, RIGID, frozenset({"flip_last"}), metric.estimate
+        "マーカー",
+        ["撮影方向は自由"] * 5,
+        RIGID,
+        frozenset({"flip_last", "edges", "hollow"}),
+        metric.estimate,
     ),
 }
 
@@ -86,6 +90,12 @@ def reconstruct(target, source, **options) -> Result:
             options.setdefault("views", len(data))
     if not callable(source):
         raise ValueError("画像の指定を確認してください。")
+    hollow = options.pop("hollow", False)
+    use_edges = options.pop("edges", target == "board" or hollow)
+    if not isinstance(use_edges, bool) or not isinstance(hollow, bool) or (hollow and not use_edges):
+        raise ValueError("中空化には内部エッジの復元を有効にしてください。")
+    if use_edges and options.get("mode") == "vessel":
+        raise ValueError("円筒容器の肉厚と内部エッジ復元は併用できません。")
     details = []
     if target == "board":
         # Marker pixels must still be present when we solve the cameras.
@@ -101,6 +111,12 @@ def reconstruct(target, source, **options) -> Result:
                 )
         else:
             refine_rigid(result, target, options)
+    if use_edges:
+        edge_fit.fit(result, hollow=hollow)
+        if not result.report["edges"]["applied"]:
+            result.report.setdefault("warnings", []).append(
+                "確実な面と開口を特定できないため、元の形状を保持しました。"
+            )
     result.report["segmentation"] = details
     result.write_report()
     return result

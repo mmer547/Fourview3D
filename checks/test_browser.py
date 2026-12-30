@@ -33,6 +33,10 @@ def test(page, output):
         if kind == "board":
             assert not page.is_visible("#length")
             assert page.is_visible("#flip")
+            assert page.is_checked("#edges")
+            page.uncheck("#edges")
+            assert not page.is_visible("#hollow")
+            page.check("#edges")
             assert page.request.get(page.url + "board.pdf").body().startswith(b"%PDF")
         if kind == "objects":
             page.select_option("#shape", "vessel")
@@ -64,6 +68,8 @@ def test(page, output):
             elif kind == "board":
                 assert abs(mesh.extents[2] - 42) < 0.8 and "board" in report
                 assert "検出マーカー数" in page.inner_text("#metrics")
+                assert "段付き形状" in page.inner_text("#metrics")
+                assert "edges/0.jpg" in z.namelist()
             else:
                 assert abs(max(mesh.extents) - (75 if kind == "lens" else 80)) < 0.001
             print(kind, report["status"], mesh.extents, flush=True)

@@ -2,10 +2,10 @@
 set -eu
 cd "$(dirname "$0")"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
-if ! python3 -c 'import cv2, PIL, numpy, scipy, skimage, trimesh' >/dev/null 2>&1; then
+if ! python3 -c 'import cv2, PIL, numpy, scipy, skimage, trimesh, manifold3d' >/dev/null 2>&1; then
   if [ ! -d .venv ]; then python3 -m venv .venv; fi
   . .venv/bin/activate
-  if [ ! -f .venv/.fourview-ready ] || [ fourview/requirements.txt -nt .venv/.fourview-ready ]; then
+  if [ ! -f .venv/.fourview-ready ] || [ fourview/requirements.txt -nt .venv/.fourview-ready ] || ! python -c 'import manifold3d' >/dev/null 2>&1; then
     python -m pip install -r fourview/requirements.txt
     touch .venv/.fourview-ready
   fi
