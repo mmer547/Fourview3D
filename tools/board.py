@@ -1,20 +1,23 @@
 import argparse
 import json
 from pathlib import Path
+
 import cv2 as cv
 import numpy as np
 
-D = cv.aruco.getPredefinedDictionary(cv.aruco.DICT_4X4_50)
-locations = [(-85, 62), (0, 62), (85, 62), (85, 0), (85, -62), (0, -62), (-85, -62), (-85, 0)]
-
-
-def corners(i):
-    return np.array(locations[i]) + np.array([[-12, 12], [12, 12], [12, -12], [-12, -12]], dtype=float)
+from fourview.markers import DICTIONARY as D
+from fourview.markers import LOCATIONS as locations
+from fourview.markers import (
+    calibrate,
+    correspondence,
+    detect_corners,
+)
+from fourview.markers import corners as corners
 
 
 def pdf(path):
-    from reportlab.pdfgen.canvas import Canvas
     from reportlab.lib.units import mm
+    from reportlab.pdfgen.canvas import Canvas
 
     c = Canvas(str(path), pagesize=(297 * mm, 210 * mm))
     c.setTitle("Fourview3D | A4 camera pose board")
@@ -52,55 +55,27 @@ def pdf(path):
 
 
 def detect(img, f=None):
-    h, w = img.shape[:2]
-    cc, ids, _ = cv.aruco.ArucoDetector(D).detectMarkers(img)
-    points = []
-    pix = []
-    used = []
-    for p, i in zip(cc, [] if ids is None else ids.ravel()):
-        if i >= len(locations):
-            continue
-        points.extend(corners(i))
-        pix.extend(p[0])
-        used.append(int(i))
-    if len(set(used)) < 4:
+    shape = img.shape[:2]
+    tags = detect_corners(cv.cvtColor(img, cv.COLOR_BGR2GRAY) if img.ndim == 3 else img)
+    if len(tags) < 4:
         raise ValueError("Need four or more visible markers")
-    X = np.array(points)
-    y = np.array(pix, dtype=float)
-    H, ok = cv.findHomography(X, y, cv.RANSAC, 3)
-    if H is None or ok.sum() < 14:
-        raise ValueError("Too few matches")
-    good = ok.ravel().astype(bool)
-    X = X[good]
-    y = y[good]
-    if np.ptp(X[:, 0]) < 110 or np.ptp(X[:, 1]) < 80:
+    cam = calibrate([tags], [shape], focal=None if f is None else f / max(shape))[0]
+    X, y = correspondence(cam.tags)
+    if len(cam.tags) < 4 or np.ptp(X[:, 0]) < 110 or np.ptp(X[:, 1]) < 80:
         raise ValueError("Spread markers across the frame")
-    if f is None:
-        H[:2] -= np.outer([w / 2, h / 2], H[2])
-        a, b = H[:, :2].T
-        v = np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
-        q = np.array([a[:2] @ b[:2], a[:2] @ a[:2] - b[:2] @ b[:2]])
-        f = np.sqrt(max(0, -v @ q / max(1e-24, v @ v)))
-        if not 0.35 * max(w, h) < f < 4 * max(w, h):
-            raise ValueError("Unstable focal length. Supply focal length in pixels")
-    K = np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1.0]])
-    obj = np.column_stack([X, np.zeros(len(X))])
-    success, r, t = cv.solvePnP(obj, y, K, None)
-    if not success:
-        raise ValueError("Pose solve failed")
-    R = cv.Rodrigues(r)[0]
+    R = cam.R
     toward = -R[2]
-    err = np.linalg.norm(cv.projectPoints(obj, r, t, K, None)[0][:, 0] - y, axis=1)
+    err = np.linalg.norm(cam.project(np.c_[X, np.zeros(len(X))]) - y, axis=1)
     yaw, pitch, roll = np.degrees(
         [np.arctan2(toward[0], -toward[1]), np.arcsin(toward[2]), np.arctan2(R[0, 2], -R[1, 2])]
     )
     if pitch < 10 or pitch > 78 or np.mean(err) > 3:
         raise ValueError("Unreliable pose; try a 25-55 degree elevation")
     return dict(
-        markers=used,
+        markers=sorted(cam.tags),
         angles_deg=[yaw, pitch, roll],
         extra_hint=[round(yaw, 1), round(pitch, 1)],
-        focal_px=f,
+        focal_px=cam.f,
         mean_error_px=np.mean(err),
     )
 

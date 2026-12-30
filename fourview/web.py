@@ -56,7 +56,9 @@ def run_request(request):
     if sum(map(len, photos)) > MAX_UPLOAD * 4 // 3 + 8:
         raise ValueError("写真の合計を60 MB以下にしてください。")
     params = request["options"]
-    if target == "figure":
+    if target == "board":
+        opts = dict(flip_last=params.get("flip_last") is True)
+    elif target == "figure":
         opts = dict(height=float(params["height"]), stature=float(params["stature"]), views=len(photos))
     else:
         opts = dict(length=float(params["length"]), force=params.get("force") is True)
@@ -114,9 +116,17 @@ class Handler(BaseHTTPRequestHandler):
                 .replace("/*CONFIG*/null", json.dumps(config, ensure_ascii=False))
             )
             return self.reply(200, page.encode(), "text/html; charset=utf-8")
+        if self.path == "/board.pdf":
+            return self.reply(
+                200, (ROOT.parent / "docs" / "Fourview3D-A4.pdf").read_bytes(), "application/pdf"
+            )
         for key in PROFILES:
             for i in range(5):
                 if self.path == f"/example/{key}/{i}":
+                    if key == "board":
+                        from .board_example import render
+
+                        return self.reply(200, render(i), "image/png")
                     data = (ROOT / "examples" / key / f"{i}.png").read_bytes()
                     return self.reply(200, data, "image/png")
         self.reply(404, b"{}")

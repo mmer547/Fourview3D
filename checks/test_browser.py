@@ -9,7 +9,6 @@ from pathlib import Path
 
 import trimesh
 
-
 from fourview.mesh import verify
 from fourview.web import ROOT, Handler, HTTPServer
 
@@ -19,7 +18,7 @@ def test(page, output):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.click("#go")
     assert "指定" in page.inner_text("#notice")
-    for kind, want in [("lens", 4), ("objects", 4), ("figure", 4)]:
+    for kind, want in [("lens", 4), ("objects", 4), ("board", 5), ("figure", 4)]:
         page.click("[data-k=" + kind + "]")
         assert not page.is_visible("#save") and not page.locator("#photos img").count()
         page.click("#sample")
@@ -31,6 +30,10 @@ def test(page, output):
             assert "右後方" in page.inner_text("#notice")
             page.locator("#selector button").nth(1).click()
             assert not page.is_visible("#save")
+        if kind == "board":
+            assert not page.is_visible("#length")
+            assert page.is_visible("#flip")
+            assert page.request.get(page.url + "board.pdf").body().startswith(b"%PDF")
         if kind == "objects":
             page.select_option("#shape", "vessel")
             assert page.is_visible("#wall")
@@ -58,6 +61,9 @@ def test(page, output):
             verify(mesh)
             if human:
                 assert abs(mesh.extents[2] - 105) < 0.001 and "figure.glb" in z.namelist()
+            elif kind == "board":
+                assert abs(mesh.extents[2] - 42) < 0.8 and "board" in report
+                assert "検出マーカー数" in page.inner_text("#metrics")
             else:
                 assert abs(max(mesh.extents) - (75 if kind == "lens" else 80)) < 0.001
             print(kind, report["status"], mesh.extents, flush=True)
@@ -65,7 +71,10 @@ def test(page, output):
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.screenshot(path=output / (kind + "-mobile.png"), full_page=True)
         page.set_viewport_size({"width": 1160, "height": 900})
-        page.fill("#height" if kind == "figure" else "#length", "123")
+        if kind == "board":
+            page.check("#flip")
+        else:
+            page.fill("#height" if kind == "figure" else "#length", "123")
         assert not page.is_visible("#save")
     page.click("#clear")
     for i in range(3):

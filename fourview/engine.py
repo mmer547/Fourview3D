@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import metric
 from .capture import (
     LABELS,
     RIGID,
@@ -58,6 +59,9 @@ PROFILES = {
     "figure": Profile(
         "人物", LABELS, STANDING, frozenset("views height stature legacy_order".split()), fit_person
     ),
+    "board": Profile(
+        "マーカー", ["撮影方向は自由"] * 5, RIGID, frozenset({"flip_last"}), metric.estimate
+    ),
 }
 
 
@@ -69,7 +73,7 @@ def reconstruct(target, source, **options) -> Result:
     if options.keys() - profile.options:
         raise ValueError("選んだ対象に使えない設定があります。")
     if isinstance(source, (str, Path)):
-        source = folder_source(source, numbered=target == "figure")
+        source = folder_source(source, numbered=target in ("figure", "board"))
     elif isinstance(source, (tuple, list)):
         if not 3 <= len(source) <= 5:
             raise ValueError("3〜5枚の写真を指定してください。")
@@ -83,10 +87,20 @@ def reconstruct(target, source, **options) -> Result:
     if not callable(source):
         raise ValueError("画像の指定を確認してください。")
     details = []
-    result = profile.fit(reader(source, profile.mask, details), **options)
+    if target == "board":
+        # Marker pixels must still be present when we solve the cameras.
+        result = profile.fit(source, diagnostics=details, **options)
+    else:
+        result = profile.fit(reader(source, profile.mask, details), **options)
     if target != "figure":
         result.report["mask_iou_pct"] = reproject(result)
-        refine_rigid(result, target, options)
+        if target == "board":
+            if min(result.report["mask_iou_pct"]) < 75:
+                result.report.update(
+                    status="retake", message="輪郭のずれが大きいため、向きと背景を確認してください。"
+                )
+        else:
+            refine_rigid(result, target, options)
     result.report["segmentation"] = details
     result.write_report()
     return result

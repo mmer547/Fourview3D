@@ -1,4 +1,4 @@
-"""Common command line for the three reconstruction profiles."""
+"""Common command line for all reconstruction profiles."""
 
 import argparse
 import json
@@ -17,7 +17,13 @@ def main():
         cmd = sub.add_parser(kind, help=profile.name)
         cmd.add_argument("folder", type=Path)
         cmd.add_argument("--out", type=Path, required=True)
-        if kind == "figure":
+        if kind == "board":
+            cmd.add_argument(
+                "--flip-last",
+                action="store_true",
+                help="最後の写真だけ対象を前後軸まわりに裏返して底面を撮影",
+            )
+        elif kind == "figure":
             cmd.add_argument("--views", choices=[3, 4, 5], type=int, default=3)
             cmd.add_argument("--height", type=float, default=120, help="台座込み (mm)")
             cmd.add_argument("--stature", type=float, default=1700, help="靴込み身長 (mm)")

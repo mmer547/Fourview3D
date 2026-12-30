@@ -90,7 +90,8 @@ def foreground(rgb, valid, roll, policy, diagnostics=None):
     return record(contrast_mask(delta, limit), "solid")
 
 
-def decode(data, roll=0, *, policy=RIGID, diagnostics=None):
+def read_pixels(data, roll=0, *, policy=RIGID):
+    """Decode and orient once, before either board or plain-background segmentation."""
     try:
         with Image.open(io.BytesIO(data)) as src:
             if src.width * src.height > policy.max_pixels:
@@ -107,6 +108,13 @@ def decode(data, roll=0, *, policy=RIGID, diagnostics=None):
     if min(rgb.shape[:2]) < policy.min_side:
         raise ValueError("解像度が不足しています。")
     valid = a[:, :, 3] >= 128
+    return rgb, valid if alpha else None
+
+
+def decode(data, roll=0, *, policy=RIGID, diagnostics=None):
+    rgb, opacity = read_pixels(data, roll, policy=policy)
+    alpha = opacity is not None
+    valid = opacity if alpha else np.ones(rgb.shape[:2], bool)
     if diagnostics is not None and alpha:
         diagnostics["method"] = "alpha"
     mask = valid if alpha else foreground(rgb, valid, roll, policy, diagnostics)
