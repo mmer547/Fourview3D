@@ -250,6 +250,11 @@ async function show(item){
   const types=r.step.surfaces;
   const detail=types?'平面 '+types.Plane+' ／ 円筒面 '+types.Cylinder+' ／ Bスプライン面 '+types.BSplineSurface:r.step.method==='fallback'?'曲面の採用を見送り、多面体で出力':r.step.simplification_mm?'簡略化 '+r.step.simplification_mm+' mm':'簡略化なし';
   row.textContent='STEP　'+r.step.faces.toLocaleString()+' 面 ／ '+detail;metrics.append(row)
+  if(r.step.parameters){
+   const note=document.createElement('div');
+   note.textContent='変更できる寸法・倍率 '+Object.keys(r.step.parameters).length+' 項目。ZIP内の parameters.csv で確認し、model.fvparam.json から再生成できます。';
+   metrics.append(note)
+  }
   if(r.step.feature_counts){
    const design=document.createElement('div');design.style.gridColumn='1 / -1';
    const kinds={through_hole:'貫通穴',blind_hole:'止まり穴',opening:'開口',fillet:'フィレット',cylinder:'円筒',cylinder_candidate:'円筒候補'};

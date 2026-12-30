@@ -199,7 +199,7 @@ def check_cad(cad, tolerance):
     require_cad()
 
 
-def export_step(stl, tolerance=0.0, *, cad=False):
+def export_step(stl, tolerance=0.0, *, cad=False, _capture=None):
     """Convert the actual exported STL bytes. Return STEP bytes and audit fields."""
     tolerance = tolerance_mm(tolerance)
     check_cad(cad, tolerance)
@@ -220,7 +220,7 @@ def export_step(stl, tolerance=0.0, *, cad=False):
     if cad:
         from .cad import fit_cad
 
-        candidate = fit_cad(source, "fine" if cad == "fine" else "standard")
+        candidate = fit_cad(source, "fine" if cad == "fine" else "standard", capture=_capture)
         if candidate is not None:
             return candidate
     mesh, used = simplify(source, tolerance) if tolerance else (source, 0.0)

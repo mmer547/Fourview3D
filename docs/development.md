@@ -14,6 +14,8 @@
 | `fourview/metric.py` | 台紙上の前景抽出、実寸の輪郭交差、位置合わせ、外形の推定 |
 | `fourview/step.py` | STLと同じ座標系のSTEP出力、平面統合、任意の軽量化 |
 | `fourview/cad.py`、`analytic.py`、`freeform.py`、`cad_patches.py`、`cad_features.py`、`brep.py` | 曲面の推定、境界を共有するSTEPの生成と読み戻し |
+| `fourview/parametric.py`、`param_analytic.py`、`param_spline.py` | 寸法モデルの保存、面の拘束と局所変形、編集後のSTEP検査 |
+| `tools/freecad/FourviewFeature.py` | FreeCADから共通CLIを使う任意の連携モジュール |
 | `fourview/engine.py` | 対象の登録、共通の復元API |
 | `fourview/capture.py`、`background.py`、`outline.py` | 読み込み、背景除去、輪郭処理 |
 | `fourview/geometry.py`、`geometry.cpp`、`native.py` | 投影、ヤコビ行列、可視面と輪郭の判定 |

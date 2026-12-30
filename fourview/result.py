@@ -52,7 +52,18 @@ class Result:
         from .step import export_step
 
         name = "figure.step" if "figure.stl" in self.files else "model.step"
-        data, info = export_step(self.stl, tolerance, cad=cad)
+        capture = {}
+        data, info = export_step(self.stl, tolerance, cad=cad, _capture=capture)
+        if capture:
+            from .parametric import MODEL, dump, parameter_csv, project_from_fit
+
+            project = project_from_fit(capture, info)
+            self.files[MODEL] = dump(project)
+            self.files["parameters.csv"] = parameter_csv(project)
+            info["parameters"] = project["values"]
+        else:
+            self.files.pop("model.fvparam.json", None)
+            self.files.pop("parameters.csv", None)
         if info.get("features"):
             from .cad_features import feature_csv
 

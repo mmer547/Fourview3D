@@ -83,6 +83,11 @@ def test(page, output):
             assert z.read(step_name) == step_bytes
             if cad:
                 assert report["step"]["checked"]
+                assert (
+                    json.loads(z.read("model.fvparam.json"))["values"]
+                    == report["step"]["parameters"]
+                )
+                assert "model.scale" in z.read("parameters.csv").decode()
                 assert "設計要素" in page.inner_text("#metrics")
                 assert ("cad-features.csv" in z.namelist()) == bool(report["step"]["features"])
             assert ("mixed" in report) == (not human)

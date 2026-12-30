@@ -35,6 +35,17 @@ CAD曲面では向きのそろった自由曲面を統合し、貫通穴、止�
 
 出力はmm単位のSTEP AP214です。通常の `--step` は多面体を維持します。`--cad` と `--cad-fine` は曲面近似を試み、検査に通らないときは多面体に戻します。設計履歴は含みません。[設定と制限、Pythonでの使用方法](docs/usage.md#step出力)
 
+## 寸法を編集できるCADモデル
+
+「CAD曲面」と「CAD曲面・精細」では、検査に通ったモデルに `model.fvparam.json` と `parameters.csv` が付きます。穴径や開口の幅・高さ、フィレット半径などを指定してSTEPを再生成できます。自由曲面では円筒候補の径と軸間距離を目標値として扱います。すでにあるSTLからも作れます。
+
+```sh
+python -m fourview parametric private/part.stl --out output/base
+python -m fourview rebuild output/base/model.fvparam.json --set model.scale=1.05 --out output/edited
+```
+
+[部位別の編集・Python API・FreeCADでの操作](docs/parametric.md)
+
 ## 特徴線と対称性による補正
 
 ミニカー・一般物体・マーカーの各モードで、撮影済みの画像の内側に見える稜線や面の境界を使います。左右がよく似た形状では、見えている側の修正を反対側にも反映します。直線で囲まれた開口では、向かい合う縁の間隔を測り直します。

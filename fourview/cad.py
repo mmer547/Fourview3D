@@ -59,7 +59,7 @@ def detect_inversions(shape):
     return flats
 
 
-def inspect_solid(source, data, rejected=None):
+def read_solid(data, expected_euler, rejected=None):
     """Read the actual STEP, including inferred trim curves and edge orientations."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -115,7 +115,7 @@ def inspect_solid(source, data, rejected=None):
         + 2 * faces.Extent()
         - entities(TopAbs_WIRE).Extent()
     )
-    if euler != source.euler_number:
+    if euler != expected_euler:
         raise ValueError("changed shell topology")
     types = {"Plane": 0, "Cylinder": 0, "BSplineSurface": 0}
     for i in range(1, faces.Extent() + 1):
@@ -128,6 +128,29 @@ def inspect_solid(source, data, rejected=None):
     box = Bnd_Box()
     BRepBndLib.AddOptimal_s(shape, box, False, False)
     bounds = np.array(box.Get()).reshape(2, 3)
+    if not np.isfinite(bounds).all() or not np.isfinite(volume) or volume <= 0:
+        raise ValueError("invalid volume or bounds")
+    return (
+        shape,
+        bounds,
+        dict(
+            format="AP214 ADVANCED_BREP",
+            unit="mm",
+            checked=True,
+            faces=faces.Extent(),
+            surfaces=types,
+            size_mm=np.ptp(bounds, axis=0).tolist(),
+            volume_mm3=volume,
+        ),
+    )
+
+
+def inspect_solid(source, data, rejected=None):
+    result = read_solid(data, source.euler_number, rejected)
+    if result is None:
+        return None
+    _, bounds, info = result
+    volume = info["volume_mm3"]
     shift = float(np.max(abs(bounds - source.bounds)))
     change = float(100 * (volume / source.volume - 1))
     if (
@@ -138,20 +161,14 @@ def inspect_solid(source, data, rejected=None):
     ):
         raise ValueError("CAD dimensions or volume changed too much")
     return dict(
-        format="AP214 ADVANCED_BREP",
-        unit="mm",
-        checked=True,
-        faces=faces.Extent(),
-        surfaces=types,
-        size_mm=np.ptp(bounds, axis=0).tolist(),
-        volume_mm3=volume,
+        info,
         max_bound_shift_mm=shift,
         volume_change_pct=change,
         triangles_before=len(source.faces),
     )
 
 
-def fit_cad(source, quality):
+def fit_cad(source, quality, *, capture=None):
     """Use analytic trims on regular solids and bounded spline patches elsewhere."""
     target = 8100 if quality == "fine" else 5200
     # Avoid classifying hundreds of thousands of sampled triangles as planes.
@@ -166,12 +183,16 @@ def fit_cad(source, quality):
                 encode, n = prepare_smooth(source, target)
                 rejected = Counter()
                 for _ in range(3):
-                    data, details = encode(rejected)
+                    data, details, geometry = encode(rejected)
                     meta = inspect_solid(source, data, rejected)
                     if meta is not None:
                         break
                 if meta is None:
                     continue
+            if capture is not None:
+                if method == "analytic":
+                    geometry = dict(vertices=source.vertices, faces=source.faces)
+                capture.update(method=method, geometry=geometry, euler=int(source.euler_number))
             return data, dict(meta, **details, method=method, quality=quality, control_triangles=n)
         except (ValueError, RuntimeError, np.linalg.LinAlgError, FloatingPointError):
             # Never return an advanced solid that failed import or topology checks.

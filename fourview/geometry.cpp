@@ -91,3 +91,61 @@ extern "C" void contours(const double* xy,const int* edges,const int* stops,int 
     ids[0]=l.i;ids[1]=l.j;
   }
 }
+
+// Additional guard on edited CAD solids. Sweep triangle boxes and test
+// transverse intersections. Shared boundaries and coplanar contact are not
+// reported here. Topology and analytic solids have separate CAD checks.
+#include <array>
+namespace {
+struct Coord {
+    double x, y, z;
+    Coord operator-(const Coord& b) const { return {x-b.x,y-b.y,z-b.z}; }
+    Coord cross(const Coord& b) const {
+        return {y*b.z-z*b.y,z*b.x-x*b.z,x*b.y-y*b.x};
+    }
+    double dot(const Coord& b) const { return x*b.x+y*b.y+z*b.z; }
+};
+struct Facet {
+    Coord p[3];
+    double lo[3], hi[3];
+    explicit Facet(const double* t) {
+        for (int j=0;j<3;++j) {
+            p[j]={t[3*j],t[3*j+1],t[3*j+2]};
+            lo[j]=min({t[j],t[3+j],t[6+j]});
+            hi[j]=max({t[j],t[3+j],t[6+j]});
+        }
+    }
+    bool crosses(const Facet& other) const {
+        const Coord u=p[1]-p[0], v=p[2]-p[0], n=u.cross(v);
+        double distances[3];
+        for (int j=0;j<3;++j) distances[j]=n.dot(other.p[j]-p[0]);
+        const double eps=1e-9*sqrt(n.dot(n));
+        for (int j=0;j<3;++j) {
+            int k=(j+1)%3;
+            double a=distances[j], b=distances[k];
+            if (!((a>eps && b<-eps) || (a<-eps && b>eps))) continue;
+            Coord w=other.p[j]-p[0], d=other.p[k]-other.p[j];
+            double det=-n.dot(d);
+            double s=w.dot(d.cross(v))/det, t=d.dot(w.cross(u))/det;
+            if (s>1e-9 && t>1e-9 && s+t<1-1e-9) return true;
+        }
+        return false;
+    }
+};
+}
+extern "C" int has_crossing(const double* triangles,int count) {
+    vector<Facet> faces;
+    faces.reserve(count);
+    for (int i=0;i<count;++i) faces.emplace_back(triangles+9*i);
+    sort(faces.begin(),faces.end(),[](const Facet& a,const Facet& b){return a.lo[0]<b.lo[0];});
+    for (int i=0;i<count;++i) {
+        const Facet& a=faces[i];
+        for (int j=i+1;j<count && faces[j].lo[0]<=a.hi[0];++j) {
+            const Facet& b=faces[j];
+            if (b.lo[1]>a.hi[1] || b.hi[1]<a.lo[1] ||
+                b.lo[2]>a.hi[2] || b.hi[2]<a.lo[2]) continue;
+            if (a.crosses(b) || b.crosses(a)) return 1;
+        }
+    }
+    return 0;
+}

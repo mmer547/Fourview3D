@@ -55,3 +55,6 @@ dist/
 !/fourview/examples/lens/[0-4].png
 !/fourview/examples/objects/[0-4].png
 !/fourview/examples/figure/[0-4].png
+*.fvparam.json
+*.FCStd*
+*.FCBak

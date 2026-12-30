@@ -190,7 +190,7 @@ def snap(shapes, out):
     return tangents
 
 
-def corners(m, shapes, nodes, out):
+def corners(m, shapes, nodes, out, *, travel=0.025):
     tangents = snap(shapes, out)
     v = m.vertices.copy()
     for i, nb in nodes.items():
@@ -206,7 +206,7 @@ def corners(m, shapes, nodes, out):
         if np.max(abs(residual(p))) < 1.0e-9:
             continue
         q = least_squares(residual, p, gtol=1.0e-12).x
-        if norm(q - p) > 0.025 or max(abs(residual(q)[:-3])) > 3.0e-6:
+        if norm(q - p) > travel or max(abs(residual(q)[:-3])) > 3.0e-6:
             raise ValueError("corner")
         v[i] = q
     return v
@@ -271,9 +271,15 @@ def build_analytic(m):
         raise ValueError("Insufficient regular surfaces")
     nodes, out = topology(m, labels)
     xyz = corners(m, shapes, nodes, out)
-    from .cad_features import analytic_features, feature_report
+    from .cad_features import analytic_features
 
     features, tags = analytic_features(xyz, shapes, out)
+    return encode_analytic(xyz, shapes, out, features, tags)
+
+
+def encode_analytic(xyz, shapes, out, features, tags):
+    from .cad_features import feature_report
+
     w = Writer(xyz)
     for i, loops in out.items():
         s = shapes[i]

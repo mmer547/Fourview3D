@@ -46,3 +46,11 @@ def rasterize(mesh, uv, shape, depth=None):
 
 def mask_overlap(visible, mask, scale=1):
     return float(scale * (visible & (mask > 0)).sum() / (visible | (mask > 0)).sum())
+
+
+def has_crossing(mesh):
+    """Check proper intersections on the triangulated result of an edit."""
+    triangles = np.ascontiguousarray(mesh.triangles, dtype=np.float64)
+    lib.has_crossing.argtypes = [ptr, ct.c_int]
+    lib.has_crossing.restype = ct.c_int
+    return bool(lib.has_crossing(triangles.ctypes.data, len(triangles)))

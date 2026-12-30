@@ -42,6 +42,20 @@ def main():
     convert.add_argument(
         "--step-tolerance", type=float, default=0.0, help="簡略化量（mm、0で無効）"
     )
+    fit = sub.add_parser("parametric", help="STL（mm）から寸法モデルとSTEPを生成")
+    fit.add_argument("stl", type=Path)
+    fit.add_argument("--cad-fine", action="store_true")
+    rebuild = sub.add_parser("rebuild", help="寸法モデルからSTEPを再生成")
+    rebuild.add_argument("source", type=Path)
+    rebuild.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="絶対寸法（mm）または全体倍率。複数指定可",
+    )
+    for action in (fit, rebuild):
+        action.add_argument("--out", type=Path, required=True)
     for kind, profile in PROFILES.items():
         cmd = sub.add_parser(kind, help=profile.name)
         cad_options(cmd)
@@ -105,6 +119,34 @@ def main():
         return
     try:
         out = args.pop("out")
+        if target in ("parametric", "rebuild"):
+            from .parametric import create_model, rebuild_model
+
+            if target == "parametric":
+                model = create_model(
+                    args["stl"].read_bytes(), quality="fine" if args["cad_fine"] else "standard"
+                )
+            else:
+                changes = {}
+                for option in args["set"]:
+                    key, sep, value = option.partition("=")
+                    if not key or not sep or key in changes:
+                        raise ValueError("--set で寸法名と値を1つずつ指定してください。")
+                    changes[key] = float(value)
+                model = rebuild_model(args["source"].read_bytes(), changes)
+            model.save(out)
+            print(
+                json.dumps(
+                    dict(
+                        output=str(out),
+                        faces=model.report["faces"],
+                        size_mm=model.report["size_mm"],
+                        parameters=model.model["values"],
+                    ),
+                    ensure_ascii=False,
+                )
+            )
+            return
         if target == "step":
             from .step import export_step
 

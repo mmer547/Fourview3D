@@ -157,38 +157,71 @@ def prepare_smooth(ref, target):
         # Undo only the problematic spans. Straighten shared edges on
         # both sides before rebuilding all control nets from the same data.
         retries = np.array([rejected[key] for key in keys])
-        blocked = retries > 0
-        local_mid, local_center = mid.copy(), center.copy()
-        local_mid[ids[blocked]] = 0
-        local_center[blocked] = 0
-        w = Writer(v)
-        for origin, normal, loops in groups:
-            w.face(
-                [
-                    [w.edge(a, b) for a, b in zip(poly, poly[1:] + poly[:1], strict=True)]
-                    for poly in loops
-                ],
-                w.plane(origin, normal),
-            )
-        for tri, tag in zip(t, tri_tags, strict=True):
-            a, b, c = tri
-            edges = [w.edge(a, b), w.edge(b, c), w.edge(c, a)]
-            w.face([edges], w.plane(v[a], unit(np.cross(v[b] - v[a], v[c] - v[a]))), tag=tag)
-        grids = np.array(
-            [
-                grid(v[row], local_mid[current], delta)
-                for row, current, delta in zip(q, ids, local_center, strict=True)
-            ]
+        shape = dict(
+            vertices=v,
+            mid=mid,
+            center=center,
+            groups=groups,
+            triangles=t,
+            quads=q,
+            edges=e,
+            ids=ids,
+            retries=retries,
+            tri_tags=tri_tags,
+            quad_tags=quad_tags,
+            records=records,
         )
-        stats = emit(w, v, q, ids, grids, local_mid, quad_tags, retries)
-        details = feature_report(records, w)
-        details.update(
-            spline_spans=len(q) - int(np.sum(retries > 1)),
-            joined_boundaries=len(q) - int(np.sum(retries > 1)) - sum(stats.values()),
-            split_to_planes=int(np.sum(retries > 1)),
-            spans_per_face={str(k): num for k, num in sorted(stats.items())},
-            repaired_spans=int(blocked.sum()),
-        )
-        return w.finish(), details
+        data, detail = encode_smooth(**shape)
+        return data, detail, shape
 
     return encode, len(m.faces)
+
+
+def encode_smooth(
+    vertices,
+    mid,
+    center,
+    groups,
+    triangles,
+    quads,
+    edges,
+    ids,
+    retries,
+    tri_tags,
+    quad_tags,
+    records,
+):
+    v, t, q = vertices, triangles, quads
+    blocked = retries > 0
+    local_mid, local_center = mid.copy(), center.copy()
+    local_mid[ids[blocked]] = 0
+    local_center[blocked] = 0
+    w = Writer(v)
+    for origin, normal, loops in groups:
+        w.face(
+            [
+                [w.edge(a, b) for a, b in zip(poly, poly[1:] + poly[:1], strict=True)]
+                for poly in loops
+            ],
+            w.plane(origin, normal),
+        )
+    for tri, tag in zip(t, tri_tags, strict=True):
+        a, b, c = tri
+        edges = [w.edge(a, b), w.edge(b, c), w.edge(c, a)]
+        w.face([edges], w.plane(v[a], unit(np.cross(v[b] - v[a], v[c] - v[a]))), tag=tag)
+    grids = np.array(
+        [
+            grid(v[row], local_mid[current], delta)
+            for row, current, delta in zip(q, ids, local_center, strict=True)
+        ]
+    )
+    stats = emit(w, v, q, ids, grids, local_mid, quad_tags, retries)
+    details = feature_report(records, w)
+    details.update(
+        spline_spans=len(q) - int(np.sum(retries > 1)),
+        joined_boundaries=len(q) - int(np.sum(retries > 1)) - sum(stats.values()),
+        split_to_planes=int(np.sum(retries > 1)),
+        spans_per_face={str(k): num for k, num in sorted(stats.items())},
+        repaired_spans=int(blocked.sum()),
+    )
+    return w.finish(), details
