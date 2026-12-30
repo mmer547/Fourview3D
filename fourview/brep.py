@@ -28,6 +28,7 @@ class Writer:
         self.edges = {}
         self.usage = {}
         self.faces = []
+        self.named = {}
 
     def add(self, r):
         self.num += 1
@@ -75,9 +76,13 @@ class Writer:
         )
 
     def surface(self, p):
+        # Concatenate degree-two spans without moving their control nets.
+        count = (len(p) - 1) // 2
+        mult = "3," + "2," * (count - 1) + "3"
+        knots = ",".join(f"{i}." for i in range(count + 1))
         controls = ",".join("(" + ",".join(self.pt(x) for x in row) + ")" for row in p)
         return self.add(
-            f"B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({controls}),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(3,3),(0.,1.),(0.,1.),.UNSPECIFIED.)"
+            f"B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({controls}),.UNSPECIFIED.,.F.,.F.,.F.,({mult}),(3,3),({knots}),(0.,1.),.UNSPECIFIED.)"
         )
 
     def vertex(self, i):
@@ -99,15 +104,20 @@ class Writer:
         self.usage[key].append(start == a)
         return self.add(f"ORIENTED_EDGE('',*,*,{entity},{'.T.' if start == a else '.F.'})")
 
-    def face(self, loops, surface, positive=True):
+    def face(self, loops, surface, positive=True, *, tag=""):
         b = []
         for i, edges in enumerate(loops):
             loop = self.add(f"EDGE_LOOP('',({','.join(edges)}))")
-            tag = "FACE_BOUND" if i else "FACE_OUTER_BOUND"
-            b.append(self.add(f"{tag}('',{loop},.T.)"))
+            bound = "FACE_BOUND" if i else "FACE_OUTER_BOUND"
+            b.append(self.add(f"{bound}('',{loop},.T.)"))
         self.faces.append(
-            self.add(f"ADVANCED_FACE('',({','.join(b)}),{surface},{'.T.' if positive else '.F.'})")
+            self.add(
+                f"ADVANCED_FACE('{tag}',({','.join(b)}),{surface},{'.T.' if positive else '.F.'})"
+            )
         )
+
+        if tag:
+            self.named.setdefault(tag, []).append(int(self.faces[-1][1:]))
 
     def finish(self):
         # Each edge must occur twice with opposite orientations.

@@ -83,6 +83,8 @@ def test(page, output):
             assert z.read(step_name) == step_bytes
             if cad:
                 assert report["step"]["checked"]
+                assert "設計要素" in page.inner_text("#metrics")
+                assert ("cad-features.csv" in z.namelist()) == bool(report["step"]["features"])
             assert ("mixed" in report) == (not human)
             assert ("features" in report) == (kind in ("board", "lens"))
             mesh = trimesh.load(

@@ -1,11 +1,13 @@
 """Optional, topology-checked CAD surface export for all reconstruction profiles."""
 
 import io
+from collections import Counter
 
 import numpy as np
 
 from .analytic import build_analytic
-from .freeform import build_smooth
+from .cad_patches import patch_key
+from .freeform import prepare_smooth
 
 
 def require_cad():
@@ -20,7 +22,44 @@ def require_cad():
         raise ValueError("requirements-cad.txt のバージョンを確認してください。")
 
 
-def inspect_solid(source, data):
+def detect_inversions(shape):
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+
+    # Some trims can pass BRepCheck but induce reversed facets during CAD
+    # tessellation. Compare winding to area-weighted orientation of each face.
+    mesh = BRepMesh_IncrementalMesh(shape, 0.002, False, 0.09, False)
+    if not mesh.IsDone():
+        raise ValueError("CAD face meshing failed")
+    ex = TopExp_Explorer(shape, TopAbs_FACE)
+    flats = set()
+    while ex.More():
+        face = TopoDS.Face_s(ex.Current())
+        ex.Next()
+        surface = BRepAdaptor_Surface(face)
+        if surface.GetType() != GeomAbs_BSplineSurface:
+            continue
+        t = BRep_Tool.Triangulation_s(face, TopLoc_Location())
+        if not t:
+            raise ValueError("missing CAD triangulation")
+        v = np.array([t.Node(i + 1).Coord() for i in range(t.NbNodes())])
+        f = np.array([t.Triangle(i + 1).Get() for i in range(t.NbTriangles())]) - 1
+        cross = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+        normal = cross.sum(0)
+        if np.any(cross @ normal < 0.05 * np.linalg.norm(normal) * np.linalg.norm(cross, axis=1)):
+            patch = surface.BSpline()
+            for i in range(1, patch.NbUPoles() - 1, 2):
+                flats.add(patch_key([patch.Pole(u, j).Coord() for u in (i, i + 2) for j in (1, 3)]))
+    return flats
+
+
+def inspect_solid(source, data, rejected=None):
     """Read the actual STEP, including inferred trim curves and edge orientations."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -63,6 +102,11 @@ def inspect_solid(source, data):
         raise ValueError("not a single solid")
     if not BRepCheck_Analyzer(shape).IsValid():
         raise ValueError("invalid CAD solid")
+    if rejected is not None:
+        bad = detect_inversions(shape)
+        if bad:
+            rejected.update(bad)
+            return None
     faces = entities(TopAbs_FACE)
     # Each trimming wire beyond the first subtracts one disk from a face.
     euler = (
@@ -115,12 +159,20 @@ def fit_cad(source, quality):
     for method in ["analytic", "spline"] if analytic else ["spline"]:
         try:
             if method == "analytic":
-                data = build_analytic(source)
+                data, details = build_analytic(source)
                 n = len(source.faces)
+                meta = inspect_solid(source, data)
             else:
-                data, n = build_smooth(source, target)
-            meta = inspect_solid(source, data)
-            return data, dict(meta, method=method, quality=quality, control_triangles=n)
+                encode, n = prepare_smooth(source, target)
+                rejected = Counter()
+                for _ in range(3):
+                    data, details = encode(rejected)
+                    meta = inspect_solid(source, data, rejected)
+                    if meta is not None:
+                        break
+                if meta is None:
+                    continue
+            return data, dict(meta, **details, method=method, quality=quality, control_triangles=n)
         except (ValueError, RuntimeError, np.linalg.LinAlgError, FloatingPointError):
             # Never return an advanced solid that failed import or topology checks.
             continue

@@ -53,6 +53,12 @@ class Result:
 
         name = "figure.step" if "figure.stl" in self.files else "model.step"
         data, info = export_step(self.stl, tolerance, cad=cad)
+        if info.get("features"):
+            from .cad_features import feature_csv
+
+            self.files["cad-features.csv"] = feature_csv(info["features"])
+        else:
+            self.files.pop("cad-features.csv", None)
         self.files[name] = data
         self.report["step"] = dict(file=name, **info)
         self.write_report()

@@ -271,6 +271,9 @@ def build_analytic(m):
         raise ValueError("Insufficient regular surfaces")
     nodes, out = topology(m, labels)
     xyz = corners(m, shapes, nodes, out)
+    from .cad_features import analytic_features, feature_report
+
+    features, tags = analytic_features(xyz, shapes, out)
     w = Writer(xyz)
     for i, loops in out.items():
         s = shapes[i]
@@ -298,5 +301,5 @@ def build_analytic(m):
                     curve = intersection(w, s, shapes[j], xyz[q])
                 path.append(w.edge(a, b, curve))
             paths.append(path)
-        w.face(paths, surface, pos)
-    return w.finish()
+        w.face(paths, surface, pos, tag=tags.get(i, ""))
+    return w.finish(), feature_report(features, w)

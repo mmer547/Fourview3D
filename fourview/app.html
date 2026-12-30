@@ -174,7 +174,7 @@ document.querySelectorAll('#selector button').forEach((b,i)=>b.onclick=()=>selec
 function features(){
  $('stepHint').hidden=$('step').value==='off';
  $('stepHint').textContent=['cad','fine'].includes($('step').value)?
-  'CAD曲面は平面・円筒面・Bスプライン面を推定します。精細版は処理時間が長くなります。追加のライブラリが必要です。':
+  'CAD曲面は平面・円筒面・Bスプライン面を推定します。設計要素を検出するとZIPに一覧を追加します。精細版は処理時間が長くなります。追加のライブラリが必要です。':
   '多面体は平面で囲まれたソリッドです。軽量版でも元のSTLは変わりません。';
  const compatible=target==='board'||(target==='objects'&&$('shape').value!=='vessel');
  $('lineLabel').hidden=$('mixedLabel').hidden=!compatible&&target!=='lens';
@@ -250,6 +250,21 @@ async function show(item){
   const types=r.step.surfaces;
   const detail=types?'平面 '+types.Plane+' ／ 円筒面 '+types.Cylinder+' ／ Bスプライン面 '+types.BSplineSurface:r.step.method==='fallback'?'曲面の採用を見送り、多面体で出力':r.step.simplification_mm?'簡略化 '+r.step.simplification_mm+' mm':'簡略化なし';
   row.textContent='STEP　'+r.step.faces.toLocaleString()+' 面 ／ '+detail;metrics.append(row)
+  if(r.step.feature_counts){
+   const design=document.createElement('div');design.style.gridColumn='1 / -1';
+   const kinds={through_hole:'貫通穴',blind_hole:'止まり穴',opening:'開口',fillet:'フィレット',cylinder:'円筒',cylinder_candidate:'円筒候補'};
+   const items=Object.entries(r.step.feature_counts).map(([key,n])=>kinds[key]+' '+n);
+   if(r.step.joined_boundaries)items.push('統合した境界 '+r.step.joined_boundaries);
+   const weak=r.step.features.filter(f=>f.weak).length;
+   if(weak)items.push('円筒候補のうち要確認 '+weak);
+   design.textContent='設計要素　'+(items.join(' ／ ')||'検出なし');
+   if(r.step.features.length){
+    const note=document.createElement('span');note.style.display='block';
+    note.textContent='寸法と面番号はZIP内の cad-features.csv に記録しています。'+(r.step.feature_counts.cylinder_candidate?'円筒候補は形状を保持し、真円への置換は行いません。':'');
+    design.append(note)
+   }
+   metrics.append(design)
+  }
  }
  if(r.board){
   const row=document.createElement('div');row.style.gridColumn='1 / -1';

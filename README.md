@@ -31,6 +31,8 @@ python -m pip install -r requirements-cad.txt
 python -m fourview step output/model.stl --cad --out output/surfaces.step
 ```
 
+CAD曲面では向きのそろった自由曲面を統合し、貫通穴、止まり穴、開口、フィレット、円筒を検出します。復元時に検出した設計要素とSTEPの面番号を `cad-features.csv` に出力します。円筒に近い自由形状には候補の印を付けます。[設計要素の読み方](docs/usage.md#設計要素を確認する)
+
 出力はmm単位のSTEP AP214です。通常の `--step` は多面体を維持します。`--cad` と `--cad-fine` は曲面近似を試み、検査に通らないときは多面体に戻します。設計履歴は含みません。[設定と制限、Pythonでの使用方法](docs/usage.md#step出力)
 
 ## 特徴線と対称性による補正

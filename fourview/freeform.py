@@ -5,6 +5,8 @@ import trimesh
 
 from .analytic import bins, labeling
 from .brep import Writer, norm, unit
+from .cad_features import dense_tags, feature_report
+from .cad_patches import emit, patch_key, refine
 from .mesh import verify
 from .step import boundary
 
@@ -76,13 +78,13 @@ def quads(m, tol, mask):
     aspect = size.min(1) / size.max(1)
     angular = m.face_adjacency_angles
     good = (
-        (ratio.min(1) > 0.31)
-        & (aspect > 0.16)
+        (ratio.min(1) > 0.21)
+        & (aspect > 0.105)
         & (angular < 0.45)
-        & (proj.min(1) > proj.max(1) * 0.14)
+        & (proj.min(1) > proj.max(1) * 0.08)
     )
     skew = abs(np.einsum("ij,ij->i", v[:, 3] - v[:, 1], m.face_normals[a]))
-    good &= skew < tol * 8
+    good &= skew < tol * 5
     score = ratio.min(1) + 0.35 * aspect - 0.35 * angular
     selected = []
     used = mask.copy()
@@ -131,7 +133,7 @@ def grid(v, mid, center):
     return p
 
 
-def build_smooth(ref, target):
+def prepare_smooth(ref, target):
     import igl
 
     tol = min(0.05, 0.001 * ref.extents.max())
@@ -147,27 +149,46 @@ def build_smooth(ref, target):
     m, mask, groups, fixed = flats(m, tol)
     q, t, mid, center, e, ids = fit(m, ref, tol, mask | fixed)
     t = np.vstack([t, m.faces[fixed]])
-    v = m.vertices
-    w = Writer(v)
-    for origin, normal, loops in groups:
-        w.face(
+    v, mid, center = refine(m, ref, tol, mask | fixed, t, q, mid, center, e, ids)
+    records, tri_tags, quad_tags = dense_tags(ref, v, t, q)
+    keys = [patch_key(v[row]) for row in q]
+
+    def encode(rejected):
+        # Undo only the problematic spans. Straighten shared edges on
+        # both sides before rebuilding all control nets from the same data.
+        retries = np.array([rejected[key] for key in keys])
+        blocked = retries > 0
+        local_mid, local_center = mid.copy(), center.copy()
+        local_mid[ids[blocked]] = 0
+        local_center[blocked] = 0
+        w = Writer(v)
+        for origin, normal, loops in groups:
+            w.face(
+                [
+                    [w.edge(a, b) for a, b in zip(poly, poly[1:] + poly[:1], strict=True)]
+                    for poly in loops
+                ],
+                w.plane(origin, normal),
+            )
+        for tri, tag in zip(t, tri_tags, strict=True):
+            a, b, c = tri
+            edges = [w.edge(a, b), w.edge(b, c), w.edge(c, a)]
+            w.face([edges], w.plane(v[a], unit(np.cross(v[b] - v[a], v[c] - v[a]))), tag=tag)
+        grids = np.array(
             [
-                [w.edge(a, b) for a, b in zip(poly, poly[1:] + poly[:1], strict=True)]
-                for poly in loops
-            ],
-            w.plane(origin, normal),
+                grid(v[row], local_mid[current], delta)
+                for row, current, delta in zip(q, ids, local_center, strict=True)
+            ]
         )
-    for tri in t:
-        a, b, c = tri
-        edges = [w.edge(a, b), w.edge(b, c), w.edge(c, a)]
-        w.face([edges], w.plane(v[a], unit(np.cross(v[b] - v[a], v[c] - v[a]))))
-    for row, current, delta in zip(q, ids, center, strict=True):
-        p = grid(v[row], mid[current], delta)
-        edges = []
-        for a, b, j in zip(row, np.roll(row, -1), current, strict=True):
-            curve = None
-            if (min(a, b), max(a, b)) not in w.edges and mid[j].any():
-                curve = w.spline(np.array([v[a], (v[a] + v[b]) * 0.5 + 2 * mid[j], v[b]]))
-            edges.append(w.edge(a, b, curve))
-        w.face([edges], w.surface(p))
-    return w.finish(), len(m.faces)
+        stats = emit(w, v, q, ids, grids, local_mid, quad_tags, retries)
+        details = feature_report(records, w)
+        details.update(
+            spline_spans=len(q) - int(np.sum(retries > 1)),
+            joined_boundaries=len(q) - int(np.sum(retries > 1)) - sum(stats.values()),
+            split_to_planes=int(np.sum(retries > 1)),
+            spans_per_face={str(k): num for k, num in sorted(stats.items())},
+            repaired_spans=int(blocked.sum()),
+        )
+        return w.finish(), details
+
+    return encode, len(m.faces)
