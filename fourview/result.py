@@ -44,6 +44,21 @@ class Result:
         return self.files["figure.stl" if "figure.stl" in self.files else "model.stl"]
 
     @property
+    def step(self):
+        return self.files.get("figure.step" if "figure.stl" in self.files else "model.step")
+
+    def add_step(self, tolerance=0.0):
+        """Add or replace the STEP and its metadata without redoing reconstruction."""
+        from .step import export_step
+
+        name = "figure.step" if "figure.stl" in self.files else "model.step"
+        data, info = export_step(self.stl, tolerance)
+        self.files[name] = data
+        self.report["step"] = dict(file=name, **info)
+        self.write_report()
+        return data
+
+    @property
     def status(self):
         return self.report["status"]
 

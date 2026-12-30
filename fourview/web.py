@@ -80,6 +80,9 @@ def run_request(request):
         if i < len(photos):
             return base64.b64decode(photos[i], validate=True)
 
+    for option in ("step", "step_tolerance"):
+        if option in params:
+            opts[option] = params[option]
     r = reconstruct(target, source, **opts)
     return dict(
         model=preview(r.mesh, r.colors),
@@ -87,6 +90,7 @@ def run_request(request):
         report=r.report,
         used=r.used,
         zip=b64(r.zip()),
+        step=b64(gzip.compress(r.step, compresslevel=2, mtime=0)) if r.step else None,
         size=r.mesh.extents.round(2).tolist(),
     )
 

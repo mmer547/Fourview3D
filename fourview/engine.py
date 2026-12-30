@@ -69,8 +69,15 @@ PROFILES = {
 }
 
 
-def reconstruct(target, source, **options) -> Result:
+def reconstruct(target, source, *, step=False, step_tolerance=0.0, **options) -> Result:
     """Accept a directory, ordered encoded images or a lazy byte source."""
+    from .step import tolerance_mm
+
+    if not isinstance(step, bool):
+        raise ValueError("STEPの出力設定を確認してください。")
+    tolerance = tolerance_mm(step_tolerance)
+    if tolerance and not step:
+        raise ValueError("簡略化量を指定する場合はSTEP出力を有効にしてください。")
     if target not in PROFILES:
         raise ValueError("復元対象を選択してください。")
     profile = PROFILES[target]
@@ -149,5 +156,8 @@ def reconstruct(target, source, **options) -> Result:
         hint = car.recess_hint(result.report) if target == "lens" else None
         completion.fit(result, hint=hint)
     result.report["segmentation"] = details
-    result.write_report()
+    if step:
+        result.add_step(tolerance)
+    else:
+        result.write_report()
     return result

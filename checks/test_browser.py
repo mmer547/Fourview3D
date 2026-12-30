@@ -51,6 +51,9 @@ def test(page, output):
             assert not page.is_visible("#wall")
         if kind == "figure":
             page.fill("#height", "105")
+        assert page.input_value("#step") == "off"
+        page.select_option("#step", "full" if kind == "board" else "light")
+        assert page.is_visible("#stepHint")
         page.click("#go")
         page.wait_for_selector("#save", timeout=60000)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -58,6 +61,11 @@ def test(page, output):
         page.screenshot(path=output / (kind + ".png"), full_page=True)
         page.click("#side")
         page.click("#top")
+        with page.expect_download(timeout=30000) as step_download:
+            page.click("#saveStep")
+        step_bytes = step_download.value.path().read_bytes()
+        assert step_bytes.startswith(b"ISO-10303-21;")
+        assert b"FACETED_BREP(" in step_bytes
         with page.expect_download(timeout=30000) as download:
             page.click("#save")
         with zipfile.ZipFile(download.value.path()) as z:
@@ -65,6 +73,9 @@ def test(page, output):
             human = kind == "figure"
             report = json.loads(z.read("report.json" if human else "decision.json"))
             assert report.get("used", report.get("views")) == want
+            step_name = "figure.step" if human else "model.step"
+            assert report["step"]["file"] == step_name
+            assert z.read(step_name) == step_bytes
             assert ("mixed" in report) == (not human)
             assert ("features" in report) == (kind in ("board", "lens"))
             mesh = trimesh.load(
@@ -90,6 +101,7 @@ def test(page, output):
         else:
             page.fill("#height" if kind == "figure" else "#length", "123")
         assert not page.is_visible("#save")
+        assert not page.is_visible("#saveStep")
     page.click("#clear")
     for i in range(3):
         page.locator("input[type=file]").nth(i).set_input_files(
@@ -98,6 +110,7 @@ def test(page, output):
     page.click("#go")
     page.wait_for_selector("#save", timeout=60000)
     assert "120" in page.inner_text("#metrics")
+    assert not page.is_visible("#saveStep")
     assert not errors, errors
 
 

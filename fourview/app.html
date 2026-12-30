@@ -30,7 +30,7 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 #metrics strong{font-size:16px}#sizes{margin-top:8px}.tile{margin:0;padding:0}
 #stage{min-height:540px}#hintline{margin:10px 0 0;line-height:1.6}#notice{font-weight:550}
 #notice:not(:empty){padding:10px 12px;background:#fff4e3;border-radius:10px;margin:10px 0}
-#save{background:#173938}#go{margin-top:12px}.bar{display:flex;gap:9px;align-items:center}
+#saveStep{margin-top:8px}#stepHint{display:block;margin-top:4px;color:#58726e}#save{background:#173938}#go{margin-top:12px}.bar{display:flex;gap:9px;align-items:center}
 @media(max-width:810px){main{grid-template-columns:minmax(0,1fr)}header{height:75px}header,main,footer{padding-left:12px;padding-right:12px}section{padding:17px}.stage{min-height:430px}.stage.ready{grid-row:1}#view{max-height:560px}h1{font-size:21px}.hint{display:none}#mode{font-size:10px}#photos{margin:10px 0}.controls{bottom:9px}}
 @media(max-width:810px){header{height:auto;flex-wrap:wrap;padding-top:15px;gap:10px;margin-bottom:13px}nav{order:3;width:100%}nav button{flex:1;padding:8px 1px}#stage{min-height:410px}.controls button{padding:7px 9px}main{grid-template-columns:minmax(0,1fr)}}
 #boardSettings a{display:inline-block;font-size:12px;color:#11715e}#flipLabel{display:block;margin:10px 0 0;line-height:1.6;font-size:13px}
@@ -66,10 +66,17 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 <label id="hollowLabel"><input type="checkbox" id="hollow"> 開口を推定した空洞につなぐ</label>
 <small id="edgeHint"></small>
 </div>
+<label>出力形式<select id="step">
+<option value="off">標準（STL）</option>
+<option value="full">STL ＋ STEP（簡略化なし）</option>
+<option value="light">STL ＋ STEP（軽量・0.05 mm）</option>
+</select></label>
+<small id="stepHint" hidden>STEPは平面の集合でできたソリッドです。面数の多いモデルは軽量版を推奨します。STLは変わりません。</small>
 </div>
 <button class="primary" id="go">3Dモデルを生成</button>
 <div id="metrics" hidden></div><div id="notice" role="status"></div>
 <a id="save" class="primary" hidden>一式を保存（ZIP）</a>
+<a id="saveStep" class="primary" hidden>STEPを保存</a>
 <p class="muted" id="hintline"></p>
 </section>
 <div class="stage" id="stage"><em class="mark" id="tag">02　PREVIEW</em><small class="hint">ドラッグで回転 ・ ホイールで拡大</small>
@@ -81,7 +88,7 @@ label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.mino
 const config=/*CONFIG*/null, $=id=>document.getElementById(id);
 let target=config.initial, shots, sampleMode=false;
 const canvas=$('view'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,buf=ctx.createImageData(w,h),depth=new Float32Array(w*h);
-let model=null,yaw=-1.08,pitch=.15,zoom=1,frame=0,tone=false,count=3,working=false,link=null;
+let model=null,yaw=-1.08,pitch=.15,zoom=1,frame=0,tone=false,count=3,working=false,link=null,stepLink=null;
 const files=Array(5).fill(null),thumbs=Array(5).fill(null);
 function bytes(s){let b=atob(s),v=new Uint8Array(b.length);for(let i=0;i<b.length;i++)v[i]=b.charCodeAt(i);return v}
 async function unpack(s){
@@ -130,6 +137,8 @@ for(const id of ['iso','front','side','back','top'])$(id).onclick=()=>orient(id)
 $('tone').onclick=()=>{tone=!tone;$('tone').textContent=tone?'カラー':'単色';redraw()};
 function stale(){
  if(link)URL.revokeObjectURL(link);
+ if(stepLink)URL.revokeObjectURL(stepLink);
+ stepLink=null;$('saveStep').hidden=true;$('saveStep').removeAttribute('href');
  model=null;link=null;$('save').removeAttribute('href');$('stage').classList.remove('ready');$('metrics').hidden=$('save').hidden=true;$('notice').textContent='';$('tag').textContent='02　PREVIEW';redraw()
 }
 function release(){
@@ -161,6 +170,7 @@ function select(n){
 }
 document.querySelectorAll('#selector button').forEach((b,i)=>b.onclick=()=>select(i+3));
 function features(){
+ $('stepHint').hidden=$('step').value==='off';
  const compatible=target==='board'||(target==='objects'&&$('shape').value!=='vessel');
  $('lineLabel').hidden=$('mixedLabel').hidden=!compatible&&target!=='lens';
  $('featureBox').hidden=!compatible;
@@ -184,7 +194,7 @@ function switchTo(k){
  $('sizes').hidden=!fig;$('rigid').hidden=fig||board;$('dim').hidden=$('shapes').hidden=!obj;
  $('lengthLabel').textContent=obj?'実測寸法（mm）':'車体の全長（mm）';
  $('height').value=120;$('stature').value=1700;$('length').value='';$('axis').value='longest';$('shape').value='auto';$('force').checked=false;$('wall').value=$('bottom').value='';$('thickness').hidden=true;
- $('lines').checked=$('mixed').checked=true;$('edges').checked=board;$('hollow').checked=false;features();
+ $('step').value='off';$('lines').checked=$('mixed').checked=true;$('edges').checked=board;$('hollow').checked=false;features();
  tone=false;$('tone').textContent='単色';orient();select(3)
 }
 for(const [k,profile] of Object.entries(config.profiles)){
@@ -208,10 +218,11 @@ $('sample').onclick=async()=>{
 function read(file){return new Promise((resolve,reject)=>{const a=new FileReader();a.onload=()=>resolve(a.result.split(',')[1]);a.onerror=reject;a.readAsDataURL(file)})}
 function options(){
  const num=id=>Number($(id).value);
- const detail=$('featureBox').hidden?{}:{edges:$('edges').checked,hollow:$('hollow').checked};
+ const detail={step:$('step').value!=='off',step_tolerance:$('step').value==='light' ? 0.05 : 0};
+ if(!$('featureBox').hidden)Object.assign(detail,{edges:$('edges').checked,hollow:$('hollow').checked});
  if(!$('mixedLabel').hidden){detail.mixed=$('mixed').checked;detail.features=$('lines').checked}
  if(target==='board')return{...detail,flip_last:count>3&&$('flip').checked};
- if(target==='figure')return{height:num('height'),stature:num('stature')};
+ if(target==='figure')return{...detail,height:num('height'),stature:num('stature')};
  return{...detail,length:num('length'),axis:$('axis').value,mode:$('shape').value,wall:num('wall'),bottom:num('bottom'),force:count>3&&$('force').checked}
 }
 async function show(item){
@@ -224,6 +235,14 @@ async function show(item){
   const row=document.createElement('div'),s=document.createElement('span'),v=document.createElement('strong');
   if(name.startsWith('寸法')||name.startsWith('輪郭'))row.style.gridColumn='1 / -1';
   s.textContent=name;v.textContent=value;row.append(s,v);metrics.append(row)
+ }
+ if(r.step&&item.step){
+  const file=await new Response(new Blob([bytes(item.step)]).stream().pipeThrough(new DecompressionStream('gzip'))).blob();
+  stepLink=URL.createObjectURL(file);
+  $('saveStep').href=stepLink;$('saveStep').download=r.step.file;$('saveStep').hidden=false;
+  const row=document.createElement('div');row.style.gridColumn='1 / -1';
+  const detail=r.step.simplification_mm?'簡略化 '+r.step.simplification_mm+' mm':'簡略化なし';
+  row.textContent='STEP　'+r.step.faces.toLocaleString()+' 面 ／ '+detail;metrics.append(row)
  }
  if(r.board){
   const row=document.createElement('div');row.style.gridColumn='1 / -1';

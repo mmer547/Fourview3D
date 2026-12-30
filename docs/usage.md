@@ -17,6 +17,50 @@ Linux x86-64、Python 3.12、g++ のCPU環境で動作を確認しました。�
 
 起動用スクリプトは、既存のPython環境で必要なライブラリがインポートできる場合はその環境を使います。不足があれば展開先に仮想環境を作成するため、初回にvenv、pipとパッケージ取得用のインターネット接続が必要です。C++ライブラリは初回使用時に展開先でコンパイルします。元の3版のインストールは不要です。
 
+## STEP出力
+
+「出力形式」でSTEPを含む形式を選んでから「3Dモデルを生成」を押します。「STEPを保存」で単独のファイルを取得できます。ZIPには同じSTEPと通常の結果が入ります。追加のCADソフトは必要ありません。
+
+| 選択 | 内容 |
+|---|---|
+| 標準 | 従来どおりの出力です。STEPは作成しません。 |
+| STL ＋ STEP（簡略化なし） | STLの頂点から平面を求め、つながった同一平面の三角形を可能な範囲でまとめます。小さな穴や薄い壁を残したい部品に適します。 |
+| STL ＋ STEP（軽量・0.05 mm） | STEP用のメッシュだけを簡略化します。曲面が多いミニカーや人物でCADの読み込み負荷を軽減できます。 |
+
+マーカー・ミニカー・一般物体は `model.step`、人物は台座付きの造形モデル `figure.step` です。いずれも対応するSTLと同じ座標系のmm単位です。写真から推定した開口や空洞の形は元のモデルに依存します。STEPは平面で囲んだソリッド（AP214 FACETED_BREP）です。曲面は多面体のままです。スケッチ、拘束、フィレット等の設計履歴や色は含みません。CAD側でこの表現の読み込みに対応している必要があります。
+
+### コマンド
+
+```sh
+# 5枚の台紙写真から、最後の1枚を裏返した底面として中空形状を作る例
+python -m fourview board private/item --flip-last --hollow --step --out output/item
+
+# ミニカーの軽量版。簡略化量はmmで指定
+python -m fourview lens private/car --length 70 --limit 3 --step --step-tolerance 0.05 --out output/car
+
+# 保存済みのSTLを変換。既存のファイルは上書きしません
+python -m fourview step output/car/model.stl --out output/car/detail.step
+```
+
+`step` サブコマンドは単一の閉じたSTLを読み、座標値をmmとして解釈します。出力先は新規の `.step` または `.stp` ファイルです。`--step-tolerance` の既定値は0で、簡略化しません。数十万面の形状を簡略化せずに出力すると、ファイルが100 MBを超えることがあります。
+
+### Python
+
+```python
+from fourview import reconstruct
+
+result = reconstruct("objects", "fourview/examples/objects", length=80, axis="z",
+                     step=True, step_tolerance=0.05)
+result.save("output/objects-step")
+print(result.report["step"])
+
+# 復元済みのResultから、簡略化なしの版を作り直す場合
+data = result.add_step()
+assert data == result.step
+```
+
+`result.add_step()` はメモリ上のSTEPとレポートを更新してバイト列を返します。以前保存したファイルは変更しません。レポートの `step` に面数、外寸、体積変化率、指定した簡略化量 `requested_mm`、採用した量 `simplification_mm` を保存します。実物に対する精度や加工公差を示す値ではありません。簡略化で穴の数や外寸、体積が大きく変わる場合は量を小さくし、それでも条件を満たさなければ簡略化を見送ります。
+
 ## 対象別に必要な入力
 
 |対象|写真の順番|寸法と設定|主な出力|

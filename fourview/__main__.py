@@ -13,9 +13,21 @@ def main():
     web = sub.add_parser("serve", help="共通画面を起動")
     web.add_argument("--port", type=int, default=8787)
     web.add_argument("--initial", choices=PROFILES, default="lens")
+    convert = sub.add_parser("step", help="保存済みSTL（mm）をSTEPに変換")
+    convert.add_argument("stl", type=Path)
+    convert.add_argument(
+        "--out", type=Path, required=True, help="新規の .step または .stp ファイル"
+    )
+    convert.add_argument(
+        "--step-tolerance", type=float, default=0.0, help="簡略化量（mm、0で無効）"
+    )
     for kind, profile in PROFILES.items():
         cmd = sub.add_parser(kind, help=profile.name)
         cmd.add_argument("folder", type=Path)
+        cmd.add_argument("--step", action="store_true", help="STLに加えてSTEPソリッドを出力")
+        cmd.add_argument(
+            "--step-tolerance", type=float, default=0.0, help="STEPだけを簡略化（mm、0で無効）"
+        )
         cmd.add_argument("--out", type=Path, required=True)
         if kind != "figure":
             cmd.add_argument(
@@ -71,6 +83,17 @@ def main():
         return
     try:
         out = args.pop("out")
+        if target == "step":
+            from .step import export_step
+
+            if out.suffix.lower() not in (".step", ".stp"):
+                raise ValueError("出力先に .step または .stp ファイルを指定してください。")
+            data, info = export_step(args["stl"].read_bytes(), args["step_tolerance"])
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("xb") as f:
+                f.write(data)
+            print(json.dumps(dict(output=str(out), **info), ensure_ascii=False))
+            return
         folder = args.pop("folder")
         result = reconstruct(target, folder, **args)
         result.save(out)
@@ -85,6 +108,7 @@ def main():
                 next_shot=result.report.get("next_shot"),
                 size_mm=result.mesh.extents.round(3).tolist(),
                 output=str(out),
+                **({"step": result.report["step"]} if result.step is not None else {}),
             ),
             ensure_ascii=False,
         )
