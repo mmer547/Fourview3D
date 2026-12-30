@@ -17,6 +17,13 @@ def main():
         cmd = sub.add_parser(kind, help=profile.name)
         cmd.add_argument("folder", type=Path)
         cmd.add_argument("--out", type=Path, required=True)
+        if kind != "figure":
+            cmd.add_argument(
+                "--mixed",
+                action=argparse.BooleanOptionalAction,
+                default=argparse.SUPPRESS,
+                help="平面と曲面の境界を補正（標準で有効、肉厚指定を除く）",
+            )
         if kind in ("board", "objects"):
             cmd.add_argument(
                 "--edges",

@@ -394,9 +394,11 @@ def rounded_return(width, length):
     )
 
 
-def solid_model(frame, photos, rims, parts, hollow):
+def solid_model(frame, photos, rims, parts, hollow, *, mixed=False):
     from manifold3d import CrossSection as Section
     from manifold3d import FillRule, JoinType, Manifold
+
+    from .sections import fillet_solid, repeated_radius
 
     width, depth, height = frame.size
     setback, peak, girth, (front, back), spans = parts
@@ -425,6 +427,15 @@ def solid_model(frame, photos, rims, parts, hollow):
     wall = min((outer - inner) * 0.5, (thick - gap) * 0.5)
     if wall < 0.03 * thick or length <= max(outer / 2, setback) or length > depth or 2 * wall >= height:
         return
+    radius = repeated_radius(photos, spans, thick) if mixed else 0.0
+    if radius:
+        radius = min(radius, wall * 1.35)
+        # The side image loses the return where it meets the body.
+        # Complete the hidden circular segment using its chord at that depth.
+        half = np.interp(length, shape[:, 1], shape[:, 0])
+        r = outer / 2
+        if half < 0.85 * r:
+            length = min(depth, length + r - np.sqrt(r * r - half * half))
     void = Manifold()
     if hollow:
         inside = profile.offset(-wall, JoinType.Miter)
@@ -435,7 +446,10 @@ def solid_model(frame, photos, rims, parts, hollow):
     for rim, lo, hi, end, w, w0, h0, u in spans:
         mid = (hi + lo) / 2
         outline = Section([rounded_return(outer, length)])
-        obj += outline.extrude(thick).translate((0, 0, mid - thick / 2))
+        solid = outline.extrude(thick).translate((0, 0, -thick / 2))
+        if radius:
+            solid ^= fillet_solid(outer, thick, length, radius)
+        obj += solid.translate((0, 0, mid))
         holes.append((rim, frame.world(0, 0, mid), [inner, gap]))
         if hollow:
             void += outline.offset(-wall, JoinType.Miter).extrude(gap).translate((0, 0, mid - gap / 2))
@@ -486,6 +500,7 @@ def solid_model(frame, photos, rims, parts, hollow):
         holes,
         {
             "shape": "prism",
+            "radius_mm": round(float(radius), 4),
             "body_xy_mm": xy.round(3).tolist(),
             "rim_mm": round(float(wall), 3),
             "base_mm": plate.round(3).tolist() if plate is not None else None,

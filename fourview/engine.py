@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import edge_fit, metric
+from . import edge_fit, metric, mixed
 from .capture import (
     LABELS,
     RIGID,
@@ -46,14 +46,14 @@ PROFILES = {
         "ミニカー",
         SHOTS,
         RIGID,
-        frozenset("length limit force parallel fixed flexible".split()),
+        frozenset("length limit force parallel fixed flexible mixed".split()),
         car.estimate,
     ),
     "objects": Profile(
         "一般物体",
         SHOTS,
         RIGID,
-        frozenset("length limit force axis mode wall bottom edges hollow".split()),
+        frozenset("length limit force axis mode wall bottom edges hollow mixed".split()),
         objects.estimate,
     ),
     "figure": Profile(
@@ -63,7 +63,7 @@ PROFILES = {
         "マーカー",
         ["撮影方向は自由"] * 5,
         RIGID,
-        frozenset({"flip_last", "edges", "hollow"}),
+        frozenset({"flip_last", "edges", "hollow", "mixed"}),
         metric.estimate,
     ),
 }
@@ -96,6 +96,10 @@ def reconstruct(target, source, **options) -> Result:
         raise ValueError("中空化には内部エッジの復元を有効にしてください。")
     if use_edges and options.get("mode") == "vessel":
         raise ValueError("円筒容器の肉厚と内部エッジ復元は併用できません。")
+    compatible = target != "figure" and options.get("mode") != "vessel" and not options.get("fixed")
+    use_mixed = options.pop("mixed", compatible and (target != "board" or use_edges))
+    if not isinstance(use_mixed, bool) or (use_mixed and not compatible):
+        raise ValueError("曲面と平面の補正は固定カメラ・肉厚指定では使用できません。")
     details = []
     if target == "board":
         # Marker pixels must still be present when we solve the cameras.
@@ -112,11 +116,26 @@ def reconstruct(target, source, **options) -> Result:
         else:
             refine_rigid(result, target, options)
     if use_edges:
-        edge_fit.fit(result, hollow=hollow)
+        edge_fit.fit(result, hollow=hollow, mixed=use_mixed)
+        if (
+            use_mixed
+            and not result.report["edges"]["applied"]
+            and result.report["edges"].get("reason")
+            in ("unsafe_solid", "unconnected_shell", "projection_mismatch")
+        ):
+            edge_fit.fit(result, hollow=hollow)
         if not result.report["edges"]["applied"]:
             result.report.setdefault("warnings", []).append(
-                "確実な面と開口を特定できないため、元の形状を保持しました。"
+                "確実な段差と開口を特定できないため、内部エッジの補正を見送りました。"
             )
+    if use_mixed:
+        axis = (
+            0
+            if target == "lens"
+            else {"longest": None, "x": 0, "y": 1, "z": 2}[options.get("axis", "longest")]
+        )
+        length = None if target == "board" else options.get("length", 70.0)
+        mixed.fit(result, axis=axis, length=length, symmetry=1 if target == "lens" else None)
     result.report["segmentation"] = details
     result.write_report()
     return result

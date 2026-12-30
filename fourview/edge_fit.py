@@ -112,7 +112,7 @@ def overlay(mesh, camera, rgb, mask, observations):
     return cv.imencode(".jpg", image[:, :, ::-1])[1].tobytes()
 
 
-def propose(mesh, cameras, views, rims, hollow):
+def propose(mesh, cameras, views, rims, hollow, *, mixed=False):
     def pictures(frame):
         return [
             edges.Photo(k, c, frame, cv.cvtColor(rgb, cv.COLOR_RGB2GRAY), mask.astype("uint8") * 255)
@@ -133,7 +133,7 @@ def propose(mesh, cameras, views, rims, hollow):
         parts = edges.measure_parts(frame, photos, group)
         if parts is None:
             continue
-        candidate = edges.solid_model(frame, photos, rims, parts, hollow)
+        candidate = edges.solid_model(frame, photos, rims, parts, hollow, mixed=mixed)
         if candidate is not None:
             scores = projections(candidate[0], cameras, views)
             if min(scores) > 0.68 and np.mean(scores) > 0.81:
@@ -157,7 +157,7 @@ def propose(mesh, cameras, views, rims, hollow):
     return None
 
 
-def fit(result, *, hollow=False):
+def fit(result, *, hollow=False, mixed=False):
     report = result.report
     views = result.views
     stage = {"applied": False, "hollow": hollow, "openings": []}
@@ -169,7 +169,7 @@ def fit(result, *, hollow=False):
     rims = edges.detect(cams, views, result.mesh.bounds.mean(0))
     stage["candidates"] = len(rims)
     try:
-        candidate = propose(result.mesh, cams, views, rims, hollow)
+        candidate = propose(result.mesh, cams, views, rims, hollow, mixed=mixed)
     except (ValueError, RuntimeError):
         stage["reason"] = "unsafe_solid"
         return

@@ -23,6 +23,9 @@ def test(page, output):
         assert not page.is_visible("#save") and not page.locator("#photos img").count()
         page.click("#sample")
         page.wait_for_selector("#photos img")
+        assert page.is_visible("#mixed") == (kind != "figure")
+        if kind != "figure":
+            assert page.is_checked("#mixed")
         if kind == "lens":
             page.locator("#selector button").first.click()
             page.click("#go")
@@ -59,6 +62,7 @@ def test(page, output):
             human = kind == "figure"
             report = json.loads(z.read("report.json" if human else "decision.json"))
             assert report.get("used", report.get("views")) == want
+            assert ("mixed" in report) == (not human)
             mesh = trimesh.load(
                 io.BytesIO(z.read("figure.stl" if human else "model.stl")), file_type="stl"
             )
