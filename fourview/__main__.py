@@ -24,6 +24,12 @@ def main():
                 default=argparse.SUPPRESS,
                 help="平面と曲面の境界を補正（標準で有効、肉厚指定を除く）",
             )
+            cmd.add_argument(
+                "--features",
+                action=argparse.BooleanOptionalAction,
+                default=argparse.SUPPRESS,
+                help="内部の特徴線と対称性を使って補正（既定は曲面補正に連動）",
+            )
         if kind in ("board", "objects"):
             cmd.add_argument(
                 "--edges",

@@ -87,7 +87,7 @@ def basis(flex=False):
     return (
         base,
         np.stack([np.vstack(components(e, flex)) - base for e in np.eye(N)], axis=2),
-        list(zip(start, start[1:])),
+        list(zip(start, start[1:], strict=False)),
     )
 
 
@@ -576,9 +576,24 @@ def estimate(read, *, length=70.0, parallel=False, force=False, limit=5, fixed=F
         regions=region,
         scale_to_mm=1.0,
         projection="orthographic" if parallel else "pinhole",
-        shape_mm=dict(zip(LABELS, x[:N] * ratio)),
+        shape_mm=dict(zip(LABELS, x[:N] * ratio, strict=True)),
         assumed_arch_gap_mm=float(arch_gap(x[5]) * ratio),
         size_mm=mesh.extents.tolist(),
         triangles=len(mesh.faces),
     )
     return Result(mesh, report, [o.image for o in obs])
+
+
+def recess_hint(report):
+    """Offer a measured footprint only if multiview depth was unavailable."""
+    if report["regions"] or not report["candidates"]:
+        return
+    shape = report["shape_mm"]
+    a, b, radius = report["candidates"][0]["opening_mm"]
+    return (
+        2,
+        np.array([(a + b) * 0.5, 0.0, shape["belt"] - shape["height"] * 0.5]),
+        np.array([(b - a) * 0.5, radius]),
+        np.eye(3),
+        0.9 * (shape["belt"] - shape["clearance"]),
+    )

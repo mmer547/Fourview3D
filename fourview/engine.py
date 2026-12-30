@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import edge_fit, metric, mixed
+from . import completion, edge_fit, metric, mixed
 from .capture import (
     LABELS,
     RIGID,
@@ -46,14 +46,14 @@ PROFILES = {
         "ミニカー",
         SHOTS,
         RIGID,
-        frozenset("length limit force parallel fixed flexible mixed".split()),
+        frozenset("length limit force parallel fixed flexible mixed features".split()),
         car.estimate,
     ),
     "objects": Profile(
         "一般物体",
         SHOTS,
         RIGID,
-        frozenset("length limit force axis mode wall bottom edges hollow mixed".split()),
+        frozenset("length limit force axis mode wall bottom edges hollow mixed features".split()),
         objects.estimate,
     ),
     "figure": Profile(
@@ -63,7 +63,7 @@ PROFILES = {
         "マーカー",
         ["撮影方向は自由"] * 5,
         RIGID,
-        frozenset({"flip_last", "edges", "hollow", "mixed"}),
+        frozenset({"flip_last", "edges", "hollow", "mixed", "features"}),
         metric.estimate,
     ),
 }
@@ -100,6 +100,9 @@ def reconstruct(target, source, **options) -> Result:
     use_mixed = options.pop("mixed", compatible and (target != "board" or use_edges))
     if not isinstance(use_mixed, bool) or (use_mixed and not compatible):
         raise ValueError("曲面と平面の補正は固定カメラ・肉厚指定では使用できません。")
+    use_features = options.pop("features", use_mixed)
+    if not isinstance(use_features, bool) or (use_features and not compatible):
+        raise ValueError("特徴線の補正設定を確認してください。")
     details = []
     if target == "board":
         # Marker pixels must still be present when we solve the cameras.
@@ -116,7 +119,13 @@ def reconstruct(target, source, **options) -> Result:
         else:
             refine_rigid(result, target, options)
     if use_edges:
-        edge_fit.fit(result, hollow=hollow, mixed=use_mixed)
+        edge_fit.fit(result, hollow=hollow, mixed=use_mixed, features=use_features)
+        if (
+            use_features
+            and not result.report["edges"]["applied"]
+            and result.report["edges"].get("candidates")
+        ):
+            edge_fit.fit(result, hollow=hollow, mixed=use_mixed)
         if (
             use_mixed
             and not result.report["edges"]["applied"]
@@ -136,6 +145,9 @@ def reconstruct(target, source, **options) -> Result:
         )
         length = None if target == "board" else options.get("length", 70.0)
         mixed.fit(result, axis=axis, length=length, symmetry=1 if target == "lens" else None)
+    if use_features:
+        hint = car.recess_hint(result.report) if target == "lens" else None
+        completion.fit(result, hint=hint)
     result.report["segmentation"] = details
     result.write_report()
     return result

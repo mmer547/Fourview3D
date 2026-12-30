@@ -3,7 +3,7 @@
 import cv2 as cv
 import numpy as np
 
-from . import edges, refine
+from . import edges, feature_lines, recess, refine
 from .diagnostics import reproject
 from .markers import Camera, principal
 from .native import mask_overlap, rasterize
@@ -16,7 +16,7 @@ def from_pose(record, shape):
     return Camera(shape, {}, f, rot, t, 0.0, False)
 
 
-def box_model(mesh, cameras, rims, hollow):
+def box_model(mesh, cameras, rims, hollow, *, images=None):
     """For a planar enclosure cut convex rim polygons on any of the six faces."""
     from manifold3d import CrossSection as Section
     from manifold3d import FillRule, Manifold
@@ -30,6 +30,7 @@ def box_model(mesh, cameras, rims, hollow):
     if hollow:
         void = Manifold.cube(size - 2 * wall).translate(low + wall)
     holes = []
+    observed_depths = []
     for rim in sorted(rims, key=lambda r: -r.quality):
         normal = rim.axis
         level = mesh.bounds[int(rim.sign > 0), normal]
@@ -51,17 +52,28 @@ def box_model(mesh, cameras, rims, hollow):
             continue
         cut = Section([poly], FillRule.EvenOdd)
         extension = 2 * wall if hollow else min(min(dims), size[normal] * 0.4)
+        if images is not None and not hollow and rim.rectangular:
+            c = cameras[rim.image]
+            rgb, mask = images[rim.image]
+            camera = refine.Camera.from_record(c.pose(), mask.shape)
+            basis = np.eye(3)[[a, b, normal]]
+            basis[2] *= rim.sign
+            evidence = recess.depth_from_edges(
+                camera, rgb, center, dims / 2, basis, size[normal] * 0.8
+            )
+            if evidence:
+                extension = evidence["depth_mm"]
+                observed_depths.append(dict(view=rim.image + 1, **evidence))
         start = level - (extension if rim.sign > 0 else wall)
         axes = np.eye(3)[:, [a, b, normal]]
         void += cut.extrude(extension + wall).transform(np.column_stack((axes, axes[:, 2] * start)))
         holes.append((rim, center, dims))
     if not holes:
         return None
-    return (
-        edges.convert(obj - void, frame),
-        holes,
-        {"shape": "box", "assumed_wall_mm": float(wall) if hollow else None},
-    )
+    details = {"shape": "box", "assumed_wall_mm": float(wall) if hollow else None}
+    if observed_depths:
+        details["measured_profiles"] = observed_depths
+    return edges.convert(obj - void, frame), holes, details
 
 
 def projections(mesh, cameras, views):
@@ -112,7 +124,19 @@ def overlay(mesh, camera, rgb, mask, observations):
     return cv.imencode(".jpg", image[:, :, ::-1])[1].tobytes()
 
 
-def propose(mesh, cameras, views, rims, hollow, *, mixed=False):
+def propose(mesh, cameras, views, rims, hollow, *, mixed=False, features=False):
+    refined = feature_lines.adjusted_rims(rims, views) if features else rims
+    changed = {
+        id(b)
+        for a, b in zip(rims, refined, strict=True)
+        if not np.array_equal(a.polygon, b.polygon)
+    }
+
+    def annotate(candidate):
+        if features:
+            candidate[2]["paired_rims"] = sum(id(h[0]) in changed for h in candidate[1])
+        return candidate
+
     def pictures(frame):
         return [
             edges.Photo(k, c, frame, cv.cvtColor(rgb, cv.COLOR_RGB2GRAY), mask.astype("uint8") * 255)
@@ -133,11 +157,13 @@ def propose(mesh, cameras, views, rims, hollow, *, mixed=False):
         parts = edges.measure_parts(frame, photos, group)
         if parts is None:
             continue
-        candidate = edges.solid_model(frame, photos, rims, parts, hollow, mixed=mixed)
+        if features:
+            parts = feature_lines.adjust_parts(frame, photos, rims, refined, parts)
+        candidate = edges.solid_model(frame, photos, refined, parts, hollow, mixed=mixed)
         if candidate is not None:
             scores = projections(candidate[0], cameras, views)
             if min(scores) > 0.68 and np.mean(scores) > 0.81:
-                return candidate
+                return annotate(candidate)
     if not rims and not hollow:
         proposals = []
         for axis in (0, 1):
@@ -149,15 +175,15 @@ def propose(mesh, cameras, views, rims, hollow, *, mixed=False):
                     if min(scores) > 0.94 and np.mean(scores) > 0.97:
                         proposals.append((np.mean(scores), candidate))
         return max(proposals, key=lambda p: p[0])[1] if proposals else None
-    candidate = box_model(mesh, cameras, rims, hollow)
+    candidate = box_model(mesh, cameras, refined, hollow, images=views if features else None)
     if candidate is not None:
         scores = projections(candidate[0], cameras, views)
         if min(scores) > 0.9 and np.mean(scores) > 0.95:
-            return candidate
+            return annotate(candidate)
     return None
 
 
-def fit(result, *, hollow=False, mixed=False):
+def fit(result, *, hollow=False, mixed=False, features=False):
     report = result.report
     views = result.views
     stage = {"applied": False, "hollow": hollow, "openings": []}
@@ -169,7 +195,7 @@ def fit(result, *, hollow=False, mixed=False):
     rims = edges.detect(cams, views, result.mesh.bounds.mean(0))
     stage["candidates"] = len(rims)
     try:
-        candidate = propose(result.mesh, cams, views, rims, hollow, mixed=mixed)
+        candidate = propose(result.mesh, cams, views, rims, hollow, mixed=mixed, features=features)
     except (ValueError, RuntimeError):
         stage["reason"] = "unsafe_solid"
         return
@@ -227,4 +253,7 @@ def fit(result, *, hollow=False, mixed=False):
         if hollow
         else "開口部の奥行きは仮定です。内部には貫通しません。"
     )
+    if stage.get("measured_profiles"):
+        count = len(stage["measured_profiles"])
+        details = f"{count}か所の深さは壁と底の境界から推定し、残りは仮定しました。内部には貫通しません。"
     report.setdefault("warnings", []).append(f"開口候補を{len(holes)}か所反映しました。{details}")

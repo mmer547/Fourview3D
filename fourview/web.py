@@ -67,6 +67,8 @@ def run_request(request):
             if opts["mode"] == "vessel":
                 opts.update(wall=float(params["wall"]), bottom=float(params["bottom"]))
 
+    if target != "figure" and "features" in params:
+        opts["features"] = params["features"]
     if target != "figure" and "mixed" in params:
         opts["mixed"] = params["mixed"]
     if target in ("objects", "board"):

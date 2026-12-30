@@ -24,8 +24,11 @@ def test(page, output):
         page.click("#sample")
         page.wait_for_selector("#photos img")
         assert page.is_visible("#mixed") == (kind != "figure")
+        assert page.is_visible("#lines") == (kind != "figure")
         if kind != "figure":
-            assert page.is_checked("#mixed")
+            assert page.is_checked("#mixed") and page.is_checked("#lines")
+            if kind == "objects":
+                page.uncheck("#lines")
         if kind == "lens":
             page.locator("#selector button").first.click()
             page.click("#go")
@@ -43,7 +46,7 @@ def test(page, output):
             assert page.request.get(page.url + "board.pdf").body().startswith(b"%PDF")
         if kind == "objects":
             page.select_option("#shape", "vessel")
-            assert page.is_visible("#wall")
+            assert page.is_visible("#wall") and not page.is_visible("#lines")
             page.select_option("#shape", "auto")
             assert not page.is_visible("#wall")
         if kind == "figure":
@@ -63,6 +66,7 @@ def test(page, output):
             report = json.loads(z.read("report.json" if human else "decision.json"))
             assert report.get("used", report.get("views")) == want
             assert ("mixed" in report) == (not human)
+            assert ("features" in report) == (kind in ("board", "lens"))
             mesh = trimesh.load(
                 io.BytesIO(z.read("figure.stl" if human else "model.stl")), file_type="stl"
             )
