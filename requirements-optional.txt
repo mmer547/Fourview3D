@@ -1,0 +1,6 @@
+# Model inference for complex backgrounds
+onnxruntime>=1.20,<2
+# Generating the camera target PDF
+reportlab>=4,<5
+# Headless UI integration tests only
+playwright>=1.50,<2

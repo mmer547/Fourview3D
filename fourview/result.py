@@ -1,0 +1,65 @@
+"""One return type for the Python API, CLI and local browser application."""
+
+import io
+import json
+import zipfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import trimesh
+
+
+def archive(files):
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as z:
+        for name, contents in files.items():
+            z.writestr(name, contents)
+    return data.getvalue()
+
+
+@dataclass
+class Result:
+    mesh: trimesh.Trimesh
+    report: dict
+    views: list
+    files: dict = field(default_factory=dict)
+    colors: np.ndarray | None = None
+
+    def __post_init__(self):
+        # Retain established names for existing slicers and study scripts.
+        is_figure = "figure.stl" in self.files
+        if not is_figure:
+            self.files["model.stl"] = self.mesh.export(file_type="stl")
+        self.write_report()
+
+    def write_report(self):
+        name = "report.json" if "figure.stl" in self.files else "decision.json"
+        self.files[name] = json.dumps(
+            self.report, ensure_ascii=False, indent=2, allow_nan=False
+        ).encode()
+
+    @property
+    def stl(self):
+        return self.files["figure.stl" if "figure.stl" in self.files else "model.stl"]
+
+    @property
+    def status(self):
+        return self.report["status"]
+
+    @property
+    def used(self):
+        return len(self.views)
+
+    def save(self, dest):
+        dest = Path(dest)
+        if any((dest / k).exists() for k in self.files):
+            raise ValueError("出力先に同名のファイルがあります。別のフォルダーを指定してください。")
+        for k, v in self.files.items():
+            p = dest / k
+            p.parent.mkdir(parents=True, exist_ok=True)
+            with p.open("xb") as f:
+                f.write(v)
+
+    def zip(self):
+        return archive(self.files)

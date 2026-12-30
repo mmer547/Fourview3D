@@ -1,0 +1,212 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fourview3D · 写真から3Dモデルを復元</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f4f2;color:#173938;font:14px/1.65 system-ui,"Noto Sans JP",sans-serif}
+header,main,footer{max-width:1110px;margin:auto;padding:0 22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:94px}b,h1,h2,p{margin:0}h1{letter-spacing:-1px;font-size:25px}h1 span{color:#137963;font-weight:500}h2{font-size:18px;letter-spacing:.01em}small,.muted{font-size:12px;color:#58726e}em{font-style:normal;font-size:11px;letter-spacing:.14em;font-weight:700;color:#11715e}
+#mode{border:1px solid #c2d6ce;border-radius:24px;padding:6px 13px;font-size:12px;color:#256757}
+main{display:grid;grid-template-columns:minmax(350px,410px) 1fr;gap:18px}section,.stage{background:white;border:1px solid #d9e4df;border-radius:22px;overflow:hidden}
+section{padding:24px}h2{margin:2px 0 10px}p{margin:6px 0 12px;font-size:13px}
+button,input,a{font:inherit;color:inherit}button,a,.tile{cursor:pointer;touch-action:manipulation}button,a{text-decoration:none;background:#eef3f0;border:0;border-radius:11px;padding:9px 16px;font-weight:600}
+button:hover,a:hover,.tile:hover{filter:brightness(.95)}button:disabled{opacity:.55;cursor:wait}
+#selector{display:flex;gap:3px;background:#eff3f1;padding:4px;border-radius:13px;margin:14px 0}#selector button{flex:1;background:none}
+#selector .on,.primary{background:#116856;color:white}.primary{width:100%;padding:13px;display:block;text-align:center;margin-top:15px}
+#photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:15px 0}
+.tile{display:flex;align-items:center;justify-content:center;flex-flow:column;position:relative;border:1px solid #dae3de;background:#f4f6f4;min-height:108px;border-radius:11px;overflow:hidden;text-align:center;font-size:11.5px;font-weight:600;line-height:24px}
+.tile input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}.tile img{width:100%;height:94px;object-fit:contain;display:block}
+.tile:focus-within{outline:2px solid #15725e}.tile span{font-weight:300;font-size:28px;color:#579388;margin:14px}
+#sizes{display:flex;gap:12px}#sizes label{font-size:12px;flex:1}input[type=number]{border:1px solid #cfdad6;border-radius:8px;display:block;font-size:16px;width:100%;margin-top:5px;padding:8px 12px}
+#metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;border-top:1px solid #e3e9e7;padding-top:12px;margin:12px 0}
+#metrics strong{display:block;font-size:21px;font-variant-numeric:tabular-nums}#metrics span{font-size:12px;color:#5d7472}
+.stage{background:radial-gradient(ellipse at 50% 44%,#fafbf7,#e0e9e5);position:relative;display:flex;align-items:center;justify-content:center;min-height:570px}
+#view{display:block;width:100%;touch-action:none;cursor:grab;max-height:740px;aspect-ratio:1/1.1;object-fit:contain}
+.controls,.mark,.hint{position:absolute}.controls{bottom:17px;left:50%;transform:translateX(-50%);display:flex;gap:4px;white-space:nowrap}
+.controls button{font-size:12px;padding:8px 13px;background:#ffffffd9}.hint{right:21px;top:22px}.mark{left:21px;top:22px}
+[hidden]{display:none!important}#notice{font-size:12px;color:#875128}footer{padding-top:12px;padding-bottom:30px}footer p{font-size:12px;color:#58726e}
+nav{display:flex;gap:5px;background:#dfeae5;padding:4px;border-radius:12px}nav button{padding:8px 19px;border-radius:9px;background:transparent}
+nav button.on{background:white;box-shadow:0 2px 7px #17393814}
+select{width:100%;display:block;margin-top:5px;background:white;color:#173938;border:1px solid #cfdad6;border-radius:8px;padding:9px;font-size:14px}
+label{font-size:12px;flex:1}#config .row{margin:9px 0;align-items:flex-end}.minor{font-size:12px;padding:6px 9px}
+#metrics strong{font-size:16px}#sizes{margin-top:8px}.tile{margin:0;padding:0}
+#stage{min-height:540px}#hintline{margin:10px 0 0;line-height:1.6}#notice{font-weight:550}
+#notice:not(:empty){padding:10px 12px;background:#fff4e3;border-radius:10px;margin:10px 0}
+#save{background:#173938}#go{margin-top:12px}.bar{display:flex;gap:9px;align-items:center}
+@media(max-width:810px){main{grid-template-columns:minmax(0,1fr)}header{height:75px}header,main,footer{padding-left:12px;padding-right:12px}section{padding:17px}.stage{min-height:430px}.stage.ready{grid-row:1}#view{max-height:560px}h1{font-size:21px}.hint{display:none}#mode{font-size:10px}#photos{margin:10px 0}.controls{bottom:9px}}
+@media(max-width:810px){header{height:auto;flex-wrap:wrap;padding-top:15px;gap:10px;margin-bottom:13px}nav{order:3;width:100%}nav button{flex:1;padding:8px 1px}#stage{min-height:410px}.controls button{padding:7px 9px}main{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header><h1>Fourview3D</h1><nav id="targets" aria-label="復元対象"></nav><div id="mode">ローカル処理</div></header>
+<main>
+<section id="panel">
+<div class="row"><em>01　CAPTURE</em><div class="bar"><button id="sample" class="minor">見本を使う</button><button class="minor" id="clear">クリア</button></div></div>
+<h2 id="title"></h2><p id="guide"></p>
+<div id="selector"><button>3 枚</button><button>4 枚</button><button>5 枚</button></div>
+<div id="photos"></div>
+<div id="config">
+<div id="sizes"><label>台座込み全高（mm）<input id="height" type="number" min="70" max="300" value="120"></label><label>靴込み身長（mm）<input id="stature" type="number" min="1200" max="2300" value="1700"></label></div>
+<div id="rigid">
+<div class="row"><label><span id="lengthLabel">全長（mm）</span><input id="length" type="number" step="any" min="1" value="70"></label>
+<label id="dim">寸法の方向<select id="axis"><option value="longest">最長辺</option><option value="x">前後</option><option value="y">左右</option><option value="z">高さ</option></select></label></div>
+<label id="shapes">形状<select id="shape"><option value="auto">自動選択</option><option value="round">角丸立体・カプセル</option><option value="lathe">回転体</option><option value="plate">平板・貫通穴</option><option value="hull">自由形状</option><option value="vessel">円筒容器</option></select></label>
+<div class="row" id="thickness" hidden><label>肉厚（mm）<input id="wall" type="number" min="0" step="any"></label><label>底厚（mm）<input id="bottom" type="number" min="0" step="any"></label></div>
+<label id="useall"><input type="checkbox" id="force"> 選んだ枚数まですべて照合する</label>
+</div>
+</div>
+<button class="primary" id="go">3Dモデルを生成</button>
+<div id="metrics" hidden></div><div id="notice" role="status"></div>
+<a id="save" class="primary" hidden>一式を保存（ZIP）</a>
+<p class="muted" id="hintline"></p>
+</section>
+<div class="stage" id="stage"><em class="mark" id="tag">02　PREVIEW</em><small class="hint">ドラッグで回転 ・ ホイールで拡大</small>
+<canvas id="view" width="720" height="792"></canvas>
+<div class="controls"><button id="iso">斜め</button><button id="front">正面</button><button id="side">側面</button><button id="back">背面</button><button id="top">上面</button><button id="tone">単色</button></div></div>
+</main>
+<footer><p>JPEG・PNG・WebP、合計60 MBまで。単色背景か透過PNGを推奨します。複雑な背景には別途モデルが必要です。被写体の周りに余白を残してください。写真はこのPC内で処理されます。人物の写真には本人の同意が必要です。</p></footer>
+<script>
+const config=/*CONFIG*/null, $=id=>document.getElementById(id);
+let target=config.initial, shots, sampleMode=false;
+const canvas=$('view'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height,buf=ctx.createImageData(w,h),depth=new Float32Array(w*h);
+let model=null,yaw=-1.08,pitch=.15,zoom=1,frame=0,tone=false,count=3,working=false,link=null;
+const files=Array(5).fill(null),thumbs=Array(5).fill(null);
+function bytes(s){let b=atob(s),v=new Uint8Array(b.length);for(let i=0;i<b.length;i++)v[i]=b.charCodeAt(i);return v}
+async function unpack(s){
+ const data=await new Response(new Blob([bytes(s)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+ const [n,f]=new Uint32Array(data,0,2),xyz=new Float32Array(data,8,3*n),faces=new Uint32Array(data,8+12*n,3*f),rgb=new Uint8Array(data,8+12*(n+f));
+ let height=0;for(let i=2;i<xyz.length;i+=3)height=Math.max(height,Math.hypot(xyz[i-2],xyz[i-1],xyz[i])*2);
+ return {xyz,faces,rgb,height,screen:new Float32Array(xyz.length)}
+}
+function redraw(){if(!frame)frame=requestAnimationFrame(draw)}
+function draw(){
+ frame=0;ctx.clearRect(0,0,w,h);
+ if(!model){
+  ctx.fillStyle='#51716a';ctx.font='18px system-ui';ctx.textAlign='center';ctx.fillText(working?'復元しています…':'写真を選ぶか「見本を使う」を押してください',w/2,h/2);return
+ }
+ const {xyz,faces,rgb,height,screen:t}=model,co=Math.cos(yaw),si=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch),s=Math.min(w*.86,h*.77)/height*zoom,px=buf.data;
+ px.fill(0);depth.fill(-1e8);
+ for(let i=0;i<t.length;i+=3){
+  const x=xyz[i],y=xyz[i+1],z=xyz[i+2],a=si*x-co*y;
+  t[i]=w*.5+s*(co*x+si*y);t[i+1]=h*.49+s*(sp*a-cp*z);t[i+2]=s*(cp*a+sp*z)
+ }
+ for(let k=0;k<faces.length;k+=3){
+  const i=3*faces[k],j=3*faces[k+1],l=3*faces[k+2],x0=t[i],y0=t[i+1],z0=t[i+2],ux=t[j]-x0,uy=t[j+1]-y0,uz=t[j+2]-z0,vx=t[l]-x0,vy=t[l+1]-y0,vz=t[l+2]-z0,det=ux*vy-vx*uy;
+  if(det>=-1e-7)continue;
+  const x1=Math.max(0,Math.ceil(Math.min(x0,t[j],t[l]))),x2=Math.min(w-1,Math.floor(Math.max(x0,t[j],t[l]))),y1=Math.max(0,Math.ceil(Math.min(y0,t[j+1],t[l+1]))),y2=Math.min(h-1,Math.floor(Math.max(y0,t[j+1],t[l+1])));
+  const nx=uz*vy-uy*vz,ny=ux*vz-uz*vx,nz=-det,scale=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
+  const a=(tone?.47:.76)+(tone?.52:.39)*Math.max(0,(-.42*nx-.68*ny+.6*nz)*scale),gloss=22*Math.pow(Math.max(0,(-.28*nx-.42*ny+.86*nz)*scale),16);
+  const R=gloss+a*(tone?202:(rgb[i]+rgb[j]+rgb[l])/3),G=gloss+a*(tone?211:(rgb[i+1]+rgb[j+1]+rgb[l+1])/3),B=gloss+a*(tone?208:(rgb[i+2]+rgb[j+2]+rgb[l+2])/3);
+  for(let y=y1;y<=y2;y++)for(let x=x1;x<=x2;x++){
+   const u=((x-x0)*vy-(y-y0)*vx)/det,v=((y-y0)*ux-(x-x0)*uy)/det;
+   if(u<-.0001||v<-.0001||u+v>1.0001)continue;
+   let z=z0+u*uz+v*vz,q=y*w+x;if(depth[q]>=z)continue;depth[q]=z;q*=4;px[q]=R;px[q+1]=G;px[q+2]=B;px[q+3]=255
+  }
+ }
+ ctx.putImageData(buf,0,0)
+}
+let pointer;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointer=e};
+canvas.onpointermove=e=>{if(pointer){yaw+=(e.clientX-pointer.clientX)*.013;pitch=Math.max(-1.57,Math.min(1.57,pitch+(e.clientY-pointer.clientY)*.013));pointer=e;redraw()}};
+canvas.onlostpointercapture=()=>pointer=null;
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.5,Math.min(3,zoom*Math.exp(-e.deltaY*.001)));redraw()};
+function orient(id='iso'){
+ const iso=target==='figure'?[-1.08,.15]:[-.62,.44];
+ [yaw,pitch]=({iso,front:[-Math.PI/2,0],side:[0,0],back:[Math.PI/2,0],top:[0,Math.PI/2]})[id];zoom=1;redraw()
+}
+for(const id of ['iso','front','side','back','top'])$(id).onclick=()=>orient(id);
+$('tone').onclick=()=>{tone=!tone;$('tone').textContent=tone?'カラー':'単色';redraw()};
+function stale(){
+ if(link)URL.revokeObjectURL(link);
+ model=null;link=null;$('save').removeAttribute('href');$('stage').classList.remove('ready');$('metrics').hidden=$('save').hidden=true;$('notice').textContent='';$('tag').textContent='02　PREVIEW';redraw()
+}
+function release(){
+ for(const url of thumbs)if(url)URL.revokeObjectURL(url);
+ files.fill(null);thumbs.fill(null);sampleMode=false
+}
+function tiles(checks=[]){
+ $('photos').replaceChildren();
+ for(let i=0;i<count;i++){
+  const tile=document.createElement('label');tile.className='tile';
+  if(checks[i]||thumbs[i]){
+   const img=document.createElement('img');img.alt=shots[i];img.src=checks[i]||thumbs[i];tile.append(img)
+  }else{const span=document.createElement('span');span.textContent='＋';tile.append(span)}
+  tile.append((i+1)+'　'+shots[i].replace('本人の',''));
+  const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp';input.ariaLabel=shots[i];
+  input.onchange=()=>{
+   if(!input.files[0])return;
+   stale();if(sampleMode){release();$('notice').textContent='見本を解除しました。実物の寸法を入力してください。';if(target!=='figure')$('length').value=''}
+   if(thumbs[i])URL.revokeObjectURL(thumbs[i]);files[i]=input.files[0];thumbs[i]=URL.createObjectURL(files[i]);tiles()
+  };
+  tile.append(input);$('photos').append(tile)
+ }
+}
+function select(n){
+ count=n;stale();$('useall').hidden=n===3;
+ document.querySelectorAll('#selector button').forEach((b,i)=>{b.classList.toggle('on',i+3===n);b.setAttribute('aria-pressed',i+3===n)});
+ tiles()
+}
+document.querySelectorAll('#selector button').forEach((b,i)=>b.onclick=()=>select(i+3));
+function switchTo(k){
+ target=k;release();shots=config.profiles[k].shots;
+ const fig=k==='figure',obj=k==='objects';
+ for(const b of $('targets').children){b.classList.toggle('on',b.dataset.k===k);b.setAttribute('aria-pressed',b.dataset.k===k)}
+ $('title').textContent=config.profiles[k].name+'の写真を選択';
+ $('guide').textContent=fig?'本人から見た左右です。足を少し開き、腕を胴から離します。腰の高さで、頭から靴底までを撮影してください。':'正面・左側面・真上の3枚から始めます。側面と上面は正面が画像の左側です。必要に応じて斜めの写真を追加できます。';
+ $('hintline').textContent=fig?'台座付きSTL・色付きGLB・深度・確認画像を出力します。ZIPには本人の画像が含まれます。':'実測した寸法を1つ入力します。出力はSTL（mm）と判定JSONです。要確認・追加撮影時のモデルは仮の外形です。';
+ $('sizes').hidden=!fig;$('rigid').hidden=fig;$('dim').hidden=$('shapes').hidden=!obj;
+ $('lengthLabel').textContent=obj?'実測寸法（mm）':'車体の全長（mm）';
+ $('height').value=120;$('stature').value=1700;$('length').value='';$('axis').value='longest';$('shape').value='auto';$('force').checked=false;$('wall').value=$('bottom').value='';$('thickness').hidden=true;
+ tone=false;$('tone').textContent='単色';orient();select(3)
+}
+for(const [k,profile] of Object.entries(config.profiles)){
+ const b=document.createElement('button');b.textContent=profile.name;b.dataset.k=k;b.onclick=()=>switchTo(k);$('targets').append(b)
+}
+$('clear').onclick=()=>switchTo(target);
+$('config').oninput=()=>{stale();tiles();$('thickness').hidden=$('shape').value!=='vessel'};
+function busy(flag){
+ working=flag;document.querySelectorAll('section input,section button,section select,nav button').forEach(b=>b.disabled=flag);
+ $('go').textContent=flag?'処理中…':'3Dモデルを生成';redraw()
+}
+$('sample').onclick=async()=>{
+ switchTo(target);busy(true);
+ try{
+  const blobs=await Promise.all(shots.map(async(_,i)=>{const r=await fetch('/example/'+target+'/'+i);if(!r.ok)throw Error('見本を読み込めません。');return r.blob()}));
+  blobs.forEach((v,i)=>{files[i]=v;thumbs[i]=URL.createObjectURL(v)});sampleMode=true;
+  $('length').value=target==='lens'?75:80;
+  select(target==='figure'?4:5);$('notice').textContent='仮想撮影の見本です。「3Dモデルを生成」で復元します。'
+ }catch(e){$('notice').textContent=e.message}finally{busy(false)}
+};
+function read(file){return new Promise((resolve,reject)=>{const a=new FileReader();a.onload=()=>resolve(a.result.split(',')[1]);a.onerror=reject;a.readAsDataURL(file)})}
+function options(){
+ const num=id=>Number($(id).value);
+ if(target==='figure')return{height:num('height'),stature:num('stature')};
+ return{length:num('length'),axis:$('axis').value,mode:$('shape').value,wall:num('wall'),bottom:num('bottom'),force:count>3&&$('force').checked}
+}
+async function show(item){
+ const r=item.report;
+ model=await unpack(item.model);orient();$('stage').classList.add('ready');tiles(item.checks);
+ $('tag').textContent='3D　/　'+item.used+' VIEWS';
+ const state={ready:'完了',more:'追加撮影',retake:'撮り直し',uncertain:'要確認',inspect:'要確認'}[r.status];
+ const metrics=$('metrics');metrics.replaceChildren();
+ for(const [name,value] of [['判定',state],['使用枚数',item.used+' 枚'],['寸法（mm）',item.size.join(' × ')],['輪郭の一致率（最低）',Math.min(...r.mask_iou_pct).toFixed(1)+' %']]){
+  const row=document.createElement('div'),s=document.createElement('span'),v=document.createElement('strong');
+  if(name.startsWith('寸法')||name.startsWith('輪郭'))row.style.gridColumn='1 / -1';
+  s.textContent=name;v.textContent=value;row.append(s,v);metrics.append(row)
+ }
+ metrics.hidden=false;
+ $('notice').textContent=[r.message,r.warning,...(r.warnings||[]),'水色は抽出した輪郭、橙色は復元形状の輪郭です。一致率は入力写真上の値です。'].filter(Boolean).join(' ') || '顔・手足・台座の形を確認してください。';
+ link=URL.createObjectURL(new Blob([bytes(item.zip)],{type:'application/zip'}));
+ $('save').href=link;$('save').download='Fourview3D-'+target+'.zip';$('save').hidden=false;
+ $('save').textContent=(['more','retake','uncertain'].includes(r.status)?'仮モデル':'結果')+'を保存（ZIP）'
+}
+$('go').onclick=async()=>{
+ if(working)return;stale();
+ const selected=files.slice(0,count);
+ if(selected.some(x=>!x))return $('notice').textContent='選択した枚数分の写真を指定してください。';
+ if(selected.reduce((s,x)=>s+x.size,0)>60000000)return $('notice').textContent='合計60 MB以下に縮小してください。';
+ busy(true);
+ try{
+  const result=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target,images:await Promise.all(selected.map(read)),options:options()})});
+  const item=await result.json();if(!result.ok)throw Error(item.error||'入力を確認してください。');
+  await show(item)
+ }catch(e){$('notice').textContent=e.message}finally{busy(false)}
+};
+switchTo(config.initial)
+</script></html>

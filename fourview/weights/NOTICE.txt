@@ -1,0 +1,8 @@
+U²-Net (small, u2netp) by Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan, Osmar R. Zaiane and Martin Jagersand.
+https://github.com/xuebinqin/U-2-Net
+Apache License 2.0 (LICENSE-U2NET.txt)
+ONNX release by rembg (Daniel Gatis, MIT, LICENSE-rembg.txt)
+https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+No weights are included. The optional model is obtained separately.
+These upstream code licenses do not certify rights to the model or its training data.
+SHA256 309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8
