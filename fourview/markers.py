@@ -47,6 +47,11 @@ def detect_corners(image):
             observed.setdefault(index, quad)
         if len(observed) == len(LOCATIONS):
             break
+    # One channel can preserve a blurred border lost to luma conversion.
+    # Keep all subpixel measurements already obtained on the reference layer.
+    if image.ndim == 3 and len(observed) < 4:
+        for index, quad in detect_corners(image[:, :, 0]).items():
+            observed.setdefault(index, quad)
     return observed
 
 
@@ -69,6 +74,14 @@ def homography(tags, shape):
         for i, r in zip(sorted(tags), residual)
         if np.median(r) < tol * 1.5 and r.max() < tol * 3
     }
+    # With only four separated tags RANSAC can overfit a subset of corners.
+    # Recover coverage only if a single least-squares map explains EVERY tag.
+    if len(tags) >= 4 and len(good) < len(tags):
+        joint, _ = cv.findHomography(xy, uv, 0)
+        if joint is not None and np.isfinite(joint).all():
+            errors = np.linalg.norm(cv.perspectiveTransform(xy[None], joint)[0] - uv, axis=1)
+            if errors.max() <= 2 * tol and np.median(errors) <= tol:
+                return tags, joint
     if not good or len(good) * 2 < len(tags):
         raise ValueError("マーカーの配置が台紙と一致しません。")
     xy, uv = correspondence(good)

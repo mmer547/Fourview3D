@@ -8,7 +8,7 @@ import numpy as np
 import trimesh
 from scipy import ndimage
 
-from . import refine
+from . import matte, refine
 from .capture import read_pixels
 from .geometry import rot
 from .markers import (
@@ -25,7 +25,7 @@ from .native import rasterize
 from .result import Result
 
 
-def partial_ink(gray, camera, white):
+def partial_ink(gray, camera, white, *, blurred=False):
     """Mask visible ink on partially occluded tags, without erasing their occluders."""
     ink = np.zeros_like(gray)
     h, w = gray.shape
@@ -49,6 +49,12 @@ def partial_ink(gray, camera, white):
         rect = cv.warpPerspective(
             tile, cv.getPerspectiveTransform(quad, canonical), (60, 60), borderValue=127
         )
+        # Low-angle defocus can destroy the bit centres. Locate the printed
+        # pattern by correlation before deciding if a partly hidden tag is ink.
+        matched = matte.blurred_tag(tile, quad, pattern) if blurred else None
+        if matched is not None:
+            ink[y:Y, x:X] |= matched
+            continue
         # A dark foreground by itself must not be taken for a marker.
         bits = pattern[5::10, 5::10] > 0
         sample = rect[5::10, 5::10]
@@ -67,7 +73,7 @@ def partial_ink(gray, camera, white):
     return ink
 
 
-def foreground(rgb, alpha, camera, *, color=False):
+def foreground(rgb, alpha, camera, *, color=False, diagnostics=None):
     """Use the centre cross to select a foreground component on light paper."""
     h, w = rgb.shape[:2]
     px = camera.f / camera.t[2]
@@ -142,12 +148,23 @@ def foreground(rgb, alpha, camera, *, color=False):
                 selected = (
                     cv.dilate(core.astype(np.uint8), np.ones((width + 8, width + 8), np.uint8)) > 0
                 ) & candidate
-    if selected is None:
+    mask = None
+    if selected is not None:
+        mask = cv.morphologyEx(selected.astype(np.uint8), cv.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+        mask = ndimage.binary_fill_holes(mask).astype(np.uint8)
+        if clutter:
+            mask = cut_edges(rgb, mask, px)
+    # Treat the texture pass as a competing matte for neutral materials.
+    if color and alpha is None and (mask is None or np.median(chroma[mask > 0]) <= 8):
+        printed |= partial_ink(gray, camera, white, blurred=True)
+        refined = matte.refine(gray, chroma, white, printed, px, seed, mask)
+        if refined is not mask:
+            refined = matte.contact_shadow(gray, refined, camera)
+            if diagnostics is not None:
+                diagnostics["method"] = "board_texture"
+        mask = refined
+    if mask is None:
         raise ValueError("中央の物体を分離できません。明るい無地の背景で全体を撮影してください。")
-    mask = cv.morphologyEx(selected.astype(np.uint8), cv.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-    mask = ndimage.binary_fill_holes(mask).astype(np.uint8)
-    if clutter:
-        mask = cut_edges(rgb, mask, px)
     if mask[[0, -1]].any() or mask[:, [0, -1]].any():
         raise ValueError("被写体が画面の端に触れています。余白を取って撮影してください。")
     return mask
@@ -446,7 +463,8 @@ def capture_board(source, *, flip_last=False, diagnostics=None, color=False):
     views = []
     for i, ((rgb, alpha), cam) in enumerate(zip(samples, cameras, strict=True), 1):
         try:
-            mask = foreground(rgb, alpha, cam, color=color)
+            info = {"method": "board_color" if color else "board"}
+            mask = foreground(rgb, alpha, cam, color=color, diagnostics=info)
         except ValueError as e:
             raise ValueError(f"{i}枚目　{e}") from e
         views.append((rgb, mask))
@@ -454,7 +472,7 @@ def capture_board(source, *, flip_last=False, diagnostics=None, color=False):
             diagnostics.append(
                 {
                     "view": i,
-                    "method": "board_color" if color else "board",
+                    **info,
                     "foreground_pct": round(100 * float(mask.mean()), 3),
                 }
             )

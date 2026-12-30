@@ -10,7 +10,7 @@ from ..geometry import rot
 from ..markers import principal
 from ..mesh import printable
 from ..result import Result
-from . import car
+from . import car, faceted
 
 
 def initial(xyz, *, trim=False):
@@ -115,10 +115,38 @@ def solve(xyz, cameras, views):
         )
         if fuller.cost < best.cost * 0.92:
             best = fuller
+    costs = {"standard": float(best.cost)}
+    family = "standard"
+    if best.cost > 100 * len(samples):
+        # Only compensate for board drift when marker reprojection is noisy.
+        # Keep the same bounds, calibration and observations for both families.
+        register = max(c.error for c in cameras) > 1 and len(samples) >= 4
+        seed, _ = initial(xyz, trim=True)
+        if register:
+            aligned = calibrated.fit(
+                samples,
+                model,
+                np.r_[seed, p],
+                confidence,
+                (low, high),
+                car.constraints,
+                register=True,
+            )
+            costs["registered"] = float(aligned.cost)
+            if aligned.cost < 0.88 * best.cost:
+                best = aligned
+        angular = faceted.fit(samples, seed, p, (low, high), confidence, register)
+        costs["faceted"] = float(angular.cost)
+        if angular.cost < 0.91 * best.cost:
+            best = angular
+            family = "faceted"
     return (
         best.x[:-4],
         best.x[-4:],
         dict(
+            family=family,
+            candidate_costs=costs,
+            registration_mm=best.offsets.tolist(),
             cost=float(best.cost),
             rigid_cost=float(simple.cost),
             iterations=int(best.nfev),
@@ -166,16 +194,55 @@ def opening(cameras, views, s, pose):
 def reconstruct(cameras, views):
     xyz = calibrated.seed_volume(cameras, views)
     s, pose, stats = solve(xyz, cameras, views)
+    active = cameras
+    warnings = ["車輪の奥行きや底面には形状の仮定が含まれます。"]
+    if stats["registration_mm"]:
+        offsets = stats["registration_mm"]
+        delta = calibrated.consensus(cameras, offsets)
+        pose = pose.copy()
+        pose[2:] += delta
+        # This is a change of object origin. Keep every training projection
+        # identical, including its depth, while anchoring export to the sheet.
+        stats["board_shift_mm"] = delta.tolist()
+        shifts = [np.r_[d, 0.0] - c.R[:, :2] @ delta for c, d in zip(cameras, offsets, strict=True)]
+        stats["camera_residual_mm"] = np.array(shifts).tolist()
+        active = [calibrated.shifted(c, d) for c, d in zip(cameras, shifts, strict=True)]
+        warnings.append(
+            "輪郭に合わせて各視点の位置を補正しました。台紙の推定値は board に保存しています。"
+        )
+        saturated = [
+            i
+            for i, (c, d) in enumerate(zip(cameras, offsets, strict=True), 1)
+            if max(abs(np.array(d))) >= 0.99 * calibrated.offset_bound(c)
+        ]
+        if saturated:
+            stats["registration_at_limit"] = saturated
+            warnings.append(
+                "位置の補正が上限に達した写真があります。台紙の反りや撮影中の移動を確認してください。"
+            )
     ratio, R, t = calibrated.placement(pose)
-    box, depth, evidence = opening(cameras, views, s, pose)
-    mesh = car.solid(s, box, depth, curve=stats["curvature"] or None)
+    if stats["family"] == "faceted":
+        labels = faceted.LABELS
+        mesh, s, box, depth, evidence = faceted.build(active, views, s, pose, stats)
+        if stats.get("side_features", {}).get("panel_x_mm") or stats.get("side_features", {}).get(
+            "window_count_per_side"
+        ):
+            warnings.append("側面の線と窓の候補を左右に反映しています。彫りの深さは仮定値です。")
+        if depth:
+            warnings.append(
+                "荷台の深さは縞の横線の視差から推定しました。側壁の厚みは仮定を含みます。"
+            )
+    else:
+        labels = car.LABELS
+        box, depth, evidence = opening(active, views, s, pose)
+        mesh = car.solid(s, box, depth, curve=stats["curvature"] or None)
     v = mesh.vertices.copy()
     v[:, 2] -= v[:, 2].min()
     mesh.vertices = (v * ratio) @ R.T + t
     mesh = printable(mesh)
     stats.update(
         opening_candidate=box is not None,
-        shape_mm=dict(zip(car.LABELS, s[: car.N] * ratio, strict=True)),
+        shape_mm=dict(zip(labels, s[: len(labels)] * ratio, strict=True)),
         center_xy_mm=t[:2].tolist(),
         yaw_deg=float(np.rad2deg(pose[1]) - 90),
         opening_depth_mm=depth * ratio if depth else None,
@@ -189,10 +256,10 @@ def reconstruct(cameras, views):
             message="マーカーからカメラと車体寸法を推定しました。",
             used=len(views),
             size_mm=mesh.extents.tolist(),
-            pose=[c.pose() for c in cameras],
+            pose=[c.pose() for c in active],
             vehicle=stats,
             board=metric.board_metadata(cameras),
-            warnings=["車輪の奥行きや底面には形状の仮定が含まれます。"],
+            warnings=warnings,
         ),
         views,
     )

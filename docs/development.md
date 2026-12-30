@@ -7,6 +7,8 @@
 | パス | 役割 |
 | --- | --- |
 | `fourview/markers.py` | 共通の台紙配置、マーカー検出、カメラ校正 |
+| `fourview/matte.py`、`fourview/calibrated.py` | 台紙上の質感・影の分離、共有形状の同時推定と位置補正、台紙座標への統合 |
+| `fourview/models/faceted.py`、`fourview/models/panels.py`、`fourview/ribs.py` | 平面主体の車体、側面の特徴、周期模様と横線の視差によるくぼみの推定 |
 | `fourview/edges.py` | 画像内部の縁・稜線・段差の検出と立体の構築 |
 | `fourview/feature_lines.py`、`fourview/completion.py`、`fourview/recess.py` | 内部特徴線の対応付け、対称性に基づく局所変形、矩形のくぼみの深さ推定 |
 | `fourview/mixed.py`、`fourview/sections.py` | 平面領域の抽出、曲面の局所補正、接平面と端面半径の推定 |

@@ -64,7 +64,11 @@ def components(s, flex=False):
         for x in (s[10 + j], s[13 + j]):
             for sign in [-1, 1]:
                 cab.append([x, sign * s[16 + j], b + (h - b) * l - h / 2])
-    parts = [body, np.array(cab)]
+    return [body, np.array(cab), *wheels(w, r, ax, bx, offset, thick, h / 2)]
+
+
+def wheels(w, r, ax, bx, offset, thick, center=0):
+    parts = []
     t = np.arange(48) * np.pi / 24
     for x in (ax, bx):
         for sign in (-1, 1):
@@ -73,7 +77,7 @@ def components(s, flex=False):
                     [
                         np.tile(x + r * np.cos(t), 2),
                         np.repeat(sign * np.array([w + offset, w + offset - thick]), len(t)),
-                        np.tile(r * (1 + np.sin(t)) - h / 2, 2),
+                        np.tile(r * (1 + np.sin(t)) - center, 2),
                     ]
                 )
             )

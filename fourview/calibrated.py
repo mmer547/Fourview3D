@@ -1,5 +1,7 @@
 """Silhouette fitting in millimetres, with one placement shared by calibrated views."""
 
+from dataclasses import replace
+
 import numpy as np
 
 from .capture import ViewGeometry
@@ -85,29 +87,63 @@ def overflow(uv, derivative, field, slack):
     return np.maximum(residual, 0), np.einsum("ij,ijk->ik", grad, derivative)
 
 
-def fit(samples, shape, prior, confidence, bounds, constraints, *, start=None):
+def offset_bound(camera):
+    """At most 4.5% of range or 7 mm in either image-plane direction."""
+    return min(7.0, 0.045 * camera.t[2])
+
+
+def shifted(camera, offset):
+    """Object-to-board registration in the camera tangent plane, in millimetres."""
+    delta = np.asarray(offset)
+    if delta.shape == (2,):
+        delta = np.r_[delta, 0.0]
+    return replace(camera, t=camera.t + delta)
+
+
+def fit(samples, shape, prior, confidence, bounds, constraints, *, start=None, register=False):
     """Optimize shape and placement; shape() returns points, derivatives and convex parts."""
+    n = len(prior)
+    if register:
+        # Permit a small object/board misalignment, but keep focal length, roll,
+        # range and the board calibration itself fixed. Penalize unsupported drift.
+        zeros = np.zeros(2 * len(samples))
+        limits = np.repeat([offset_bound(c) for c, *_ in samples], 2)
+        prior = np.r_[prior, zeros]
+        sigma = np.repeat([np.clip(2 * c.error * c.t[2] / c.f, 0.2, 1.5) for c, *_ in samples], 2)
+        confidence = np.r_[confidence, 1 / sigma]
+        bounds = (np.r_[bounds[0], -limits], np.r_[bounds[1], limits])
+        if start is not None:
+            start = np.r_[start, zeros]
     cached = None
 
     def evaluate(x):
         nonlocal cached
         if cached is not None and np.array_equal(x, cached[0]):
             return cached[1:]
-        points, basis, parts = shape(x[:-4])
-        world, jac = place(points, basis, x[-4:])
+        points, basis, parts = shape(x[: n - 4])
+        world, jac = place(points, basis, x[n - 4 : n])
         residual = [confidence * (x - prior)]
         rows = [np.diag(confidence)]
         # Soft constraints on the shape parameters are small and model-dependent.
-        c = constraints(x[:-4])
+        c = constraints(x[: n - 4])
         penalty = np.zeros((len(c), len(x)))
-        for i in range(len(x) - 4):
-            other = x[:-4].copy()
+        for i in range(n - 4):
+            other = x[: n - 4].copy()
             other[i] += 1e-6
             penalty[:, i] = (constraints(other) - c) * 1e6
         residual.append(c * 30)
         rows.append(penalty * 30)
-        for camera, target, weight, outside in samples:
+        for j, (camera, target, weight, outside) in enumerate(samples):
+            if register:
+                i = n + 2 * j
+                camera = shifted(camera, x[i : i + 2])
             uv, derivative = project(camera, world, jac)
+            if register:
+                dz = world @ camera.R[2] + camera.t[2]
+                extended = np.zeros((len(uv), 2, len(x)))
+                extended[:, :, :n] = derivative
+                extended[:, 0, i] = extended[:, 1, i + 1] = camera.f / dz
+                derivative = extended
             e, g = contour_error(uv, derivative, target, parts)
             residual.append(e * weight)
             rows.append(g * weight)
@@ -118,4 +154,31 @@ def fit(samples, shape, prior, confidence, bounds, constraints, *, start=None):
         return cached[1:]
 
     initial = np.clip(prior if start is None else start, bounds[0] + 1.0e-6, bounds[1] - 1.0e-6)
-    return optimize(evaluate, initial, bounds, 45, scale=1.6, ftol=1.0e-5, xtol=1.0e-6)
+    result = optimize(evaluate, initial, bounds, 45, scale=1.6, ftol=1.0e-5, xtol=1.0e-6)
+    result.offsets = result.x[n:].reshape(-1, 2)
+    result.x = result.x[:n]
+    return result
+
+
+def consensus(cameras, offsets):
+    """Recover the shared board origin after per-view tangent registration.
+
+    Backproject offsets onto the board. The geometric median limits the pull
+    of a displaced sheet or poorly localized tag. Ignore grazing views where
+    inverting the plane would amplify small errors without bound.
+    """
+    estimates = []
+    for c, d in zip(cameras, offsets, strict=True):
+        if abs(c.R[2, 2]) >= 0.2:
+            estimates.append(np.linalg.solve(c.R[:2, :2], d))
+    if len(estimates) < 3:
+        return np.zeros(2)
+    points = np.stack(estimates)
+    center = np.median(points, axis=0)
+    for _ in range(100):
+        weights = 1 / np.maximum(1e-4, np.linalg.norm(points - center, axis=1))
+        update = np.average(points, axis=0, weights=weights)
+        if np.linalg.norm(update - center) < 1e-5:
+            break
+        center = update
+    return center
